@@ -157,6 +157,12 @@ crates/ui-egui/src/mobile.rs   # LOCAL 다리 (아래 4.1)
 7. 성능 목표 검증·보고: 콜드 스타트 ≤ 1.5s(에뮬 기준 측정값 보고), 샘플 팬/줌 60fps, 큰 도면 열기 시간.
 
 ### M6 — 출시 준비
+> 리드 결정(M5b 검토) — M6 앞부분에서 먼저 처리:
+> - P1. 시스템이 프로세스를 죽인 뒤 다시 켜지면 마지막 도면(최근 목록 사본)과 뷰를 복원. 사용자가 뒤로로 닫았거나 앱 종료한 경우는 시작 화면.
+> - P2. 오래 걸리는 열기에 [취소] 버튼(워커 종료), craft-dwg 타임아웃은 120초로.
+> - P3. 워커를 못 띄워 in-process 로 읽는 경우는 파일 크기 상한을 20MB 로 낮추고 그 이상은 안내 후 거부.
+> - P4. `apartment.dwg` 세로 화면 맞춤이 아래로 치우치는 문제 원인 조사·수정(범위 계산에 보이지 않는 개체가 끼는지 등). 사전 존재 문제라도 고칠 것.
+> - P5. 흰 바탕 PNG 에서 노랑·하늘색 등 밝은 색 대비: 내보내기 때만 밝은 색을 적당히 어둡게(명도 상한) 처리 가능하면 적용, 어렵다면 기록.
 1. release 빌드: `android-build.sh release|bundle`(arm64+x86_64), `isMinifyEnabled`(Java만 해당, Rust 무관) 설정, 16KB 페이지 정렬 확인(`zipalign -c -P 16`), `debuggable=false`.
 2. 서명: `android/keystore.properties` 방식(저장소에 안 넣음). 업로드 키 생성은 **리드에게 비밀번호 결정 요청** — 에이전트가 임의 생성 금지. 없을 땐 debug 서명으로 빌드만 확인.
 3. 버전: versionName `1.0.0`, versionCode 1. 출력 `apps/namsan-cad/out/namsan-cad-1.0.0.apk` / `.aab`.
