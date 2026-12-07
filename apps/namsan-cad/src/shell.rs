@@ -33,7 +33,8 @@ impl Shell {
         app.canvas.hide_viewport_label = true;
         app.session.settings.gridmode = false;
         app.session.settings.dynmode = false;
-        Self { app, state: UiState::new(), touch: TouchLayer::default() }
+        platform::set_wake(cc.egui_ctx.clone());
+        Self { app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default() }
     }
 
     /// Follow the system appearance (the Java side reports it).
@@ -62,7 +63,9 @@ impl eframe::App for Shell {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.app.raw_input_hook(ctx, raw);
         self.app.before_input(ctx);
-        let viewing = self.state.screen == ui::Screen::Viewer && !self.app.session.docs.is_empty();
+        let viewing = self.state.screen == ui::Screen::Viewer && !self.app.session.docs.is_empty() && self.state.sheet.is_none();
+        let insets = Insets::current_px().to_points(ctx.pixels_per_point());
+        self.touch.blocked = self.state.partial_read.then(|| ui::banner::rect(ctx.content_rect(), insets));
         self.touch.process(&mut self.app, ctx, raw, viewing);
         self.state.view_moved |= self.touch.take_moved();
         // Taps and long presses are for the selection of M4; for now they only reach the log.
@@ -78,6 +81,10 @@ impl eframe::App for Shell {
         let insets = Insets::current_px().to_points(ui.ctx().pixels_per_point());
         let frame = ui::Frame { insets, lang: Lang::from_code(self.app.language()) };
         let Self { app, state, touch } = self;
+        state.inbox_check |= platform::take_inbox_dirty();
+        if std::mem::take(&mut state.pick_requested) {
+            platform::pick_file();
+        }
         let was_moved = state.view_moved;
         mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));
         if was_moved && !state.view_moved {

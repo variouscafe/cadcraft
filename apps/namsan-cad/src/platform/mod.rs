@@ -1,11 +1,30 @@
-//! Android-only glue: the native methods `MainActivity` calls.
+//! Android-only glue: the native methods `MainActivity` calls, and the few calls the other way.
+
+mod bridge;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use crate::insets;
 
+pub use bridge::{data_dir, pick_file, set_app};
+
 static KOREAN: AtomicBool = AtomicBool::new(false);
 static NIGHT: AtomicBool = AtomicBool::new(true);
+/// Java finished copying a file into the inbox.
+static INBOX_DIRTY: AtomicBool = AtomicBool::new(false);
+/// The egui context, to wake the UI from the Java thread that finished a copy.
+static WAKE: OnceLock<Mutex<egui::Context>> = OnceLock::new();
+
+/// Remember the context `MainActivity` wakes when a file arrives.
+pub fn set_wake(ctx: egui::Context) {
+    let _ = WAKE.set(Mutex::new(ctx));
+}
+
+/// Whether a file arrived since the last call.
+pub fn take_inbox_dirty() -> bool {
+    INBOX_DIRTY.swap(false, Ordering::AcqRel)
+}
 
 /// Whether the system is in dark mode (reported by `MainActivity`; dark until the first report).
 pub fn system_is_dark() -> bool {
@@ -47,4 +66,17 @@ pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeLocale(_env
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeNight(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void, night: u8) {
     NIGHT.store(night != 0, Ordering::Relaxed);
+}
+
+/// `MainActivity.nativeInboxReady()`: a copied file is waiting in `filesDir/inbox`. Called from
+/// a Java worker thread; marks the inbox dirty and wakes the UI.
+// SAFETY: a JNI entry point; the symbol name is fixed by the JVM, it takes no arguments and only
+// sets a flag and asks egui (thread safe) for a repaint.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeInboxReady(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void) {
+    INBOX_DIRTY.store(true, Ordering::Release);
+    if let Some(ctx) = WAKE.get().and_then(|m| m.lock().ok()) {
+        ctx.request_repaint();
+    }
 }

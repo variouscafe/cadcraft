@@ -24,6 +24,11 @@ pub const ICON: f32 = 24.0;
 /// Corner radius of buttons.
 pub const RADIUS: u8 = 12;
 
+/// Warning banner fill (white text on it has more than 4.5:1 contrast).
+pub const WARN: Color32 = Color32::from_rgb(0x8F, 0x56, 0x00);
+/// Destructive button fill (white text on it has more than 4.5:1 contrast).
+pub const DANGER: Color32 = Color32::from_rgb(0xB0, 0x2A, 0x2A);
+
 /// The colours the mobile screens use, resolved from the active theme.
 #[derive(Clone, Copy)]
 pub struct Palette {

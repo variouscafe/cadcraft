@@ -4458,6 +4458,7 @@ dependencies = [
  "cadcraft-ui-egui",
  "eframe",
  "egui",
+ "jni",
  "log",
  "serde_json",
  "winit",

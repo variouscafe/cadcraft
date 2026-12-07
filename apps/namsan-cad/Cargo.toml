@@ -37,3 +37,5 @@ serde_json = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "android-native-activity", "default_fonts"] }
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 android_logger = "0.15"
+# Rust -> Java calls (open the system file picker): the Java VM and activity come from android-activity.
+jni = "0.22"

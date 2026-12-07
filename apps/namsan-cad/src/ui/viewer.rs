@@ -82,7 +82,7 @@ fn top_bar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
 }
 
 /// `s`, cut with an ellipsis so it fits `width` points.
-fn elide(ui: &Ui, s: &str, font: &FontId, width: f32) -> String {
+pub(super) fn elide(ui: &Ui, s: &str, font: &FontId, width: f32) -> String {
     let fits = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x <= width;
     if fits(s) {
         return s.to_owned();
@@ -106,6 +106,7 @@ fn close_drawing(app: &mut CadApp, state: &mut UiState) {
     }
     state.screen = Screen::Start;
     state.view_moved = false;
+    state.partial_read = false;
 }
 
 fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {

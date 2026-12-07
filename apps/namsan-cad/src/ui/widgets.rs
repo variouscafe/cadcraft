@@ -62,3 +62,29 @@ fn darken(c: egui::Color32, k: f32) -> egui::Color32 {
     let f = |v: u8| (f32::from(v) * k).round().clamp(0.0, 255.0) as u8;
     egui::Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
 }
+
+/// How a [`text_button`] looks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ButtonStyle {
+    Primary,
+    Plain,
+    /// Destructive (delete).
+    Danger,
+}
+
+/// A full-width 48dp text button for sheets; returns whether it was tapped.
+pub fn text_button(ui: &mut Ui, label: &str, style: ButtonStyle, id: &str) -> bool {
+    let p = Palette::get();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::MIN_TOUCH), Sense::hover());
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let down = resp.is_pointer_button_down_on();
+    let (fill, ink) = match style {
+        ButtonStyle::Primary => (darken(p.accent, if down { 0.6 } else { 0.75 }), p.on_accent),
+        ButtonStyle::Plain => (if down { p.card_hover } else { p.card }, p.text),
+        ButtonStyle::Danger => (if down { darken(tokens::DANGER, 0.8) } else { tokens::DANGER }, egui::Color32::WHITE),
+    };
+    ui.painter().rect_filled(rect, tokens::RADIUS, fill);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(tokens::BODY), ink);
+    icons::describe_control(ui, &resp, label, None, false);
+    resp.clicked()
+}

@@ -1,7 +1,11 @@
 //! The mobile screens. Platform independent (egui + the engine only), so it builds and lints on
 //! the desktop; the Android shell in `shell.rs` feeds it the insets and language.
 
+pub mod banner;
+pub mod open;
+pub mod sheet;
 pub mod start;
+pub mod thumbs;
 pub mod tokens;
 pub mod viewer;
 pub mod widgets;
@@ -10,6 +14,7 @@ use cadcraft_ui_egui::CadApp;
 use egui::{FontId, Rect, Ui, pos2, vec2};
 
 use crate::insets::Insets;
+use crate::library::Library;
 use crate::strings::{Key, Lang, text};
 use tokens::Palette;
 
@@ -23,7 +28,7 @@ pub enum Screen {
 /// Mobile UI state that is not the engine's.
 pub struct UiState {
     pub screen: Screen,
-    toast: Option<(Key, f64)>,
+    pub(crate) toast: Option<(Key, f64)>,
     /// The canvas was wider than tall in the last frame (`None` before the first one).
     landscape: Option<bool>,
     /// The canvas height in the last frame, to keep the on-screen scale across a rotation.
@@ -31,25 +36,42 @@ pub struct UiState {
     /// The user panned or zoomed since the drawing was last fitted (set by the touch layer,
     /// cleared by Fit and by closing the drawing); a rotation then keeps the view.
     pub view_moved: bool,
+    pub library: Library,
+    pub thumbs: thumbs::Thumbs,
+    /// The sheet showing over the screen, if any.
+    pub sheet: Option<sheet::Sheet>,
+    /// The drawing just opened was read with parts left out: show the banner.
+    pub partial_read: bool,
+    /// The user asked for the system file picker (the shell takes this and shows it).
+    pub pick_requested: bool,
+    /// Files may be waiting in the inbox (the shell sets this when Java reports one).
+    pub inbox_check: bool,
 }
 
 /// How long a toast stays, in seconds.
 const TOAST_SECS: f64 = 2.0;
 
 impl UiState {
-    pub fn new() -> Self {
-        Self { screen: Screen::Start, toast: None, landscape: None, canvas_height: None, view_moved: false }
+    /// `root` is the app-private folder holding the inbox and the recent copies.
+    pub fn new(root: std::path::PathBuf) -> Self {
+        Self {
+            screen: Screen::Start,
+            toast: None,
+            landscape: None,
+            canvas_height: None,
+            view_moved: false,
+            library: Library::new(root),
+            thumbs: thumbs::Thumbs::default(),
+            sheet: None,
+            partial_read: false,
+            pick_requested: false,
+            inbox_check: true,
+        }
     }
 
     /// Show a short message at the bottom of the screen.
     pub fn toast(&mut self, key: Key, now: f64) {
         self.toast = Some((key, now));
-    }
-}
-
-impl Default for UiState {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -62,10 +84,16 @@ pub struct Frame {
 
 /// Draw the current screen and the toast.
 pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
+    open::pump(app, ui, state);
     match state.screen {
         Screen::Start => start::show(app, ui, state, frame),
         Screen::Viewer => viewer::show(app, ui, state, frame),
     }
+    if state.screen == Screen::Viewer {
+        banner::show(ui, state, frame);
+    }
+    sheet::show(ui, state, frame);
+    open::progress(ui, state, frame);
     draw_toast(ui, state, frame);
 }
 

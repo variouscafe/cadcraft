@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Namsan CAD</string>
+    <string name="picker_missing">No file picker is available on this device.</string>
+    <string name="copy_failed">Could not read the file. Pick it again.</string>
 </resources>

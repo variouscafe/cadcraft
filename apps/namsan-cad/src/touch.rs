@@ -47,6 +47,8 @@ pub struct TouchLayer {
     /// Taps and long presses (canvas points), for the selection of M4.
     pub taps: Vec<Pos2>,
     pub long_presses: Vec<Pos2>,
+    /// A region over the canvas (the warning banner) whose touches belong to the UI, not the view.
+    pub blocked: Option<Rect>,
 }
 
 fn phase(p: TouchPhase) -> Phase {
@@ -87,7 +89,7 @@ impl TouchLayer {
             let Event::Touch { id, phase: p, pos, .. } = e else { return true };
             let id = id.0;
             let mine = match p {
-                TouchPhase::Start => canvas.contains(*pos) && !self.captured.contains(&id),
+                TouchPhase::Start => canvas.contains(*pos) && !self.blocked.is_some_and(|b| b.contains(*pos)) && !self.captured.contains(&id),
                 _ => self.captured.contains(&id),
             };
             if !mine {
@@ -287,6 +289,18 @@ mod tests {
         let inputs = layer.intercept(&mut events, CANVAS, 1.0);
         assert!(inputs.is_empty());
         assert_eq!(events.len(), 3);
+    }
+
+    #[test]
+    fn a_touch_on_a_blocked_region_over_the_canvas_passes_through() {
+        let mut layer = TouchLayer { blocked: Some(Rect::from_min_max(pos2(0.0, 100.0), pos2(400.0, 150.0))), ..TouchLayer::default() };
+        let mut events = vec![touch(1, TouchPhase::Start, 200.0, 120.0)];
+        events.extend(pointer(200.0, 120.0));
+        assert!(layer.intercept(&mut events, CANVAS, 1.0).is_empty());
+        assert_eq!(events.len(), 3);
+        // Below the banner the canvas still gets its touches.
+        let mut below = vec![touch(2, TouchPhase::Start, 200.0, 300.0)];
+        assert_eq!(layer.intercept(&mut below, CANVAS, 1.0).len(), 1);
     }
 
     #[test]

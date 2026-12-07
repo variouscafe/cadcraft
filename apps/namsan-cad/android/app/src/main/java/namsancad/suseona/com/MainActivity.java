@@ -1,6 +1,12 @@
 package namsancad.suseona.com;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.widget.Toast;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -10,6 +16,13 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * NativeActivity plus the few things Rust cannot do alone: draw edge to edge, report the
@@ -27,6 +40,11 @@ public class MainActivity extends NativeActivity {
     private static native void nativeLocale(boolean korean);
 
     private static native void nativeNight(boolean night);
+
+    /** A file finished copying into filesDir/inbox (called from a worker thread). */
+    private static native void nativeInboxReady();
+
+    private static final int REQ_PICK = 4001;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +70,142 @@ public class MainActivity extends NativeActivity {
         });
         reportLocale();
         applyBarAppearance();
+        // A launch from "open with" / share; not when the system recreates us (state restored)
+        // or restarts us from the recents list, or the same file would open again.
+        if (savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            handleIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    /** Opens the system document picker (called from Rust through JNI, on any thread). */
+    public void pickFile() {
+        runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            // DWG/DXF have no reliable MIME type across providers, so the picker shows everything.
+            i.setType("*/*");
+            try {
+                startActivityForResult(i, REQ_PICK);
+            } catch (RuntimeException e) {
+                Toast.makeText(this, R.string.picker_missing, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK && resultCode == RESULT_OK && data != null) {
+            List<Uri> uris = new ArrayList<>();
+            if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            copyAll(uris);
+        }
+    }
+
+    /** ACTION_VIEW (data) and ACTION_SEND (EXTRA_STREAM) from other apps. */
+    private void handleIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
+            uris.add(intent.getData());
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            @SuppressWarnings("deprecation") // the typed overload needs API 33; minSdk is 28
+            Uri stream = (Uri) intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) {
+                uris.add(stream);
+            } else {
+                ClipData clip = intent.getClipData();
+                if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getUri() != null) {
+                    uris.add(clip.getItemAt(0).getUri());
+                }
+            }
+        }
+        if (!uris.isEmpty()) {
+            // Handled once: a later config change or relaunch must not replay it.
+            setIntent(new Intent(Intent.ACTION_MAIN));
+            copyAll(uris);
+        }
+    }
+
+    /** Copies each document into filesDir/inbox/<n>/<name> on a worker thread, then tells Rust. */
+    private void copyAll(List<Uri> uris) {
+        final File inbox = new File(getFilesDir(), "inbox");
+        new Thread(() -> {
+            for (Uri uri : uris) {
+                if (copyOne(inbox, uri)) {
+                    nativeInboxReady();
+                } else {
+                    runOnUiThread(() -> Toast.makeText(this, R.string.copy_failed, Toast.LENGTH_LONG).show());
+                }
+            }
+        }, "namsan-inbox").start();
+    }
+
+    private boolean copyOne(File inbox, Uri uri) {
+        String name = displayName(uri);
+        String stamp = String.format("%019d", System.currentTimeMillis() * 1000 + (System.nanoTime() / 1000) % 1000);
+        File tmp = new File(inbox, ".tmp-" + stamp);
+        File done = new File(inbox, stamp);
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null || !(tmp.mkdirs() || tmp.isDirectory())) {
+                return false;
+            }
+            try (OutputStream out = new FileOutputStream(new File(tmp, name))) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+            // The folder appears all at once, so Rust never sees a half-written file.
+            return tmp.renameTo(done);
+        } catch (Exception e) {
+            deleteTree(tmp);
+            return false;
+        }
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        if ("content".equals(uri.getScheme())) {
+            try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    name = c.getString(0);
+                }
+            } catch (RuntimeException ignored) {
+                // Some providers refuse the query; the last path segment is the fallback.
+            }
+        }
+        if (name == null || name.isEmpty()) {
+            name = uri.getLastPathSegment();
+        }
+        if (name == null || name.isEmpty()) {
+            name = "drawing";
+        }
+        name = name.substring(name.lastIndexOf('/') + 1).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+        return name.length() > 120 ? name.substring(name.length() - 120) : name;
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                deleteTree(k);
+            }
+        }
+        f.delete();
     }
 
     @Override
