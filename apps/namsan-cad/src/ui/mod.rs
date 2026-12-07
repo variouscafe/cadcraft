@@ -151,11 +151,14 @@ impl UiState {
     }
 }
 
-/// What a frame needs besides the app: insets in points and the language.
+/// What a frame needs besides the app: insets in points, the language and whether a drawing is
+/// being viewed (the session always holds an empty untitled document, so its document list is
+/// no sign of one).
 #[derive(Clone, Copy)]
 pub struct Frame {
     pub insets: Insets,
     pub lang: Lang,
+    pub viewing: bool,
 }
 
 /// Draw the current screen and the toast.

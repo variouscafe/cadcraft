@@ -71,7 +71,7 @@ Notes
 |---|---|---|
 | App icon 512x512 | `icon/ic_launcher_512.png` | from `tools/gen-icons.sh` |
 | Feature graphic 1024x500 | `out/store/feature-graphic-1024x500.png` | `tools/gen-store-graphic.py`, source `icon/feature-graphic.svg` (English text only) |
-| Phone screenshots (1080x2400, portrait) | `out/store/phone-01-start.png` ... `phone-05-info.png` | see below; captured on the emulator, dark theme, Korean UI |
+| Phone screenshots (1080x2400, portrait) | `out/store/phone-01-start.png` ... `phone-05-info.png` | see below; captured on the emulator, light app chrome over the dark drawing canvas, Korean UI |
 
 Screenshot order and captions (Play shows them in this order):
 1. `phone-01-start.png` - start screen with recent files ("Open drawings from anywhere")

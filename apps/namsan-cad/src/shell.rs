@@ -45,6 +45,7 @@ impl Shell {
         app.ui.show_command_line = false;
         app.ui.show_viewcube = false;
         app.canvas.hide_viewport_label = true;
+        app.canvas.hide_origin_axes = true;
         app.session.settings.gridmode = false;
         app.session.settings.dynmode = false;
         // Selected objects are highlighted but show no editing grips (there is no editing).
@@ -139,7 +140,8 @@ impl eframe::App for Shell {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let insets = Insets::current_px().to_points(ui.ctx().pixels_per_point());
-        let frame = ui::Frame { insets, lang: Lang::from_code(self.app.language()) };
+        let open_drawing = self.state.screen == ui::Screen::Viewer && !self.app.session.docs.is_empty();
+        let frame = ui::Frame { insets, lang: Lang::from_code(self.app.language()), viewing: open_drawing };
         let Self { app, state, touch, .. } = self;
         state.inbox_check |= platform::take_inbox_dirty();
         if std::mem::take(&mut state.pick_requested) {

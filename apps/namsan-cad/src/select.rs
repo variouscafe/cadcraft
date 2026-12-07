@@ -1,9 +1,9 @@
 //! Tap to select: which object a tap picks, with the 24dp finger aperture and the cycling
 //! through overlapping objects when the same spot is tapped again.
 
-use cadcraft_engine::doc::Handle;
-use cadcraft_engine::select::pick_all_in;
-use cadcraft_geom::Bounds2;
+use cadcraft_engine::doc::{Drawing, Entity, EntityKind, Handle};
+use cadcraft_engine::select::{entity_distance, pick_all_in};
+use cadcraft_geom::{Bounds2, Line, Vec2};
 use cadcraft_ui_egui::CadApp;
 use egui::{Pos2, Rect};
 
@@ -28,7 +28,53 @@ pub fn limited_aperture(base: f64, mut fits: impl FnMut(f64) -> bool) -> f64 {
     a
 }
 
-/// The object to select among `candidates` (nearest first) given the current selection: the
+/// How far `p` is from what `e` actually draws. A dimension or multileader is not measured by
+/// the engine's pick test, which also hits along the rectangle around the whole object: that
+/// rectangle of a long dimension runs through the middle of a plan, so a tap in a room found the
+/// dimension. Here they are measured by their own lines, arrowheads and text strokes.
+pub fn geometry_distance(d: &Drawing, e: &Entity, frozen: &[String], p: Vec2, tol: f64) -> f64 {
+    if !matches!(e.kind, EntityKind::Dimension(_) | EntityKind::MLeader(_)) {
+        return entity_distance(d, e, p, tol);
+    }
+    let opts = cadcraft_render::Options { tolerance: tol, linetypes: false, ..Default::default() };
+    let list = cadcraft_render::build_entities_in_viewport(d, std::iter::once(e), &opts, frozen);
+    let mut best = f64::INFINITY;
+    for prim in &list.prims {
+        if !matches!(prim.kind, cadcraft_render::Kind::Polyline | cadcraft_render::Kind::Tris) {
+            continue;
+        }
+        let pts = list.points(prim);
+        let near = if pts.len() == 1 {
+            pts.first().map_or(f64::INFINITY, |q| q.dist(p))
+        } else if matches!(prim.kind, cadcraft_render::Kind::Tris) {
+            // Triangle sides (three points each): arrowheads.
+            pts.as_chunks::<3>().0.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).map(|(a, b)| Line::new(a, b).dist(p)).fold(f64::INFINITY, f64::min)
+        } else {
+            pts.windows(2).map(|w| Line::new(w[0], w[1]).dist(p)).fold(f64::INFINITY, f64::min)
+        };
+        best = best.min(near);
+    }
+    best
+}
+
+/// `cands` (topmost first, from the engine) re-ordered nearest first by the distance of their
+/// real geometry, dropping those not within `aperture`: the engine picks the topmost object in
+/// reach, however far, so a dimension drawn last won over the wall under the finger. Equal
+/// distances keep their draw order (topmost first). `dist` gives an object's distance.
+pub fn nearest_first(cands: Vec<Handle>, aperture: f64, mut dist: impl FnMut(Handle) -> f64) -> Vec<Handle> {
+    let mut v: Vec<(f64, Handle)> = cands.into_iter().map(|h| (dist(h), h)).filter(|(d, _)| *d <= aperture).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v.into_iter().map(|(_, h)| h).collect()
+}
+
+/// The objects within `aperture` of the world point `p`, nearest first ([`nearest_first`]).
+pub fn candidates_at(d: &Drawing, space: &cadcraft_engine::doc::Space, frozen: &[String], p: Vec2, aperture: f64) -> Vec<Handle> {
+    let mut c = pick_all_in(d, space, frozen, p, aperture);
+    c.truncate(MAX_CANDIDATES);
+    nearest_first(c, aperture, |h| d.entity(h).map_or(f64::INFINITY, |e| geometry_distance(d, e, frozen, p, aperture / 4.0)))
+}
+
+/// The object to select among `candidates` ([`nearest_first`]) given the current selection: the
 /// first one, or, when the selection is exactly one of them, the next (wrapping), so tapping the
 /// same spot again steps through the overlapping objects. `None` for no candidates.
 pub fn next_pick(candidates: &[Handle], current: &[Handle]) -> Option<Handle> {
@@ -58,9 +104,7 @@ pub fn tap(app: &mut CadApp, rect: Rect, at: Pos2) -> bool {
                 let probe = Bounds2::new(p, p).expand(a).expand(a);
                 index.as_ref().is_none_or(|ix| ix.query_at_most(&probe, true, MAX_CANDIDATES).is_none_or(|r| r.is_some()))
             });
-            let mut c = pick_all_in(d, &space, app.session.viewport_frozen(), p, aperture);
-            c.truncate(MAX_CANDIDATES);
-            c
+            candidates_at(d, &space, app.session.viewport_frozen(), p, aperture)
         }
         Err(_) => Vec::new(),
     };
@@ -119,6 +163,23 @@ mod tests {
         assert_eq!(limited_aperture(24.0, |_| false), 3.0);
         // Fits at once: untouched.
         assert_eq!(limited_aperture(24.0, |_| true), 24.0);
+    }
+
+    #[test]
+    fn the_nearest_wins_over_the_topmost_and_far_ones_are_dropped() {
+        // Topmost first from the engine: 5 is on top but far, 6 is close, 7 is out of reach.
+        let d = |hd: Handle| match hd.0 {
+            5 => 40.0,
+            6 => 3.0,
+            _ => 90.0,
+        };
+        assert_eq!(nearest_first(vec![h(5), h(6), h(7)], 60.0, d), vec![h(6), h(5)]);
+        assert!(nearest_first(vec![h(7)], 60.0, d).is_empty());
+    }
+
+    #[test]
+    fn equal_distances_keep_the_draw_order() {
+        assert_eq!(nearest_first(vec![h(9), h(4), h(2)], 10.0, |_| 0.0), vec![h(9), h(4), h(2)]);
     }
 
     #[test]

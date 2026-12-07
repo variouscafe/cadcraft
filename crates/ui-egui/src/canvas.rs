@@ -185,6 +185,8 @@ pub struct CanvasState {
     pub zoom_pending: bool,
     /// LOCAL(namsan): the mobile shell hides the desktop's "+ | Top | 2D Wireframe" viewport label.
     pub hide_viewport_label: bool, // LOCAL(namsan)
+    /// LOCAL(namsan): the mobile shell hides the grid, the red/green UCS axis lines through the origin and the UCS icon.
+    pub hide_origin_axes: bool, // LOCAL(namsan)
     pub build_ms: f64,
     pub draw_ms: f64,
     hover_at: Option<Pos2>,
@@ -624,7 +626,8 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
     }
     draw_tiles(app, ui, tiles);
     // UCS icon, ViewCube and viewport label.
-    if app.session.ucsicon_bits() & 1 != 0 {
+    if app.session.ucsicon_bits() & 1 != 0 && !app.canvas.hide_origin_axes {
+        // LOCAL(namsan): see CanvasState::hide_origin_axes (the condition above too).
         let place = crate::viewcube::IconPlace::of(app, rect, xf.twist, |p| xf.to_screen(p));
         draw_ucs_icon(painter, &place);
         // Clickable only at the Command prompt: while a command runs, a pick or a snap at the UCS
@@ -1316,7 +1319,10 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
         }
         None => {
             blockedit::wash(app, painter, rect);
-            draw_grid(app, painter, &xf);
+            if !app.canvas.hide_origin_axes {
+                // LOCAL(namsan): see CanvasState::hide_origin_axes (the `if` above too).
+                draw_grid(app, painter, &xf);
+            }
             (Rgb(t.canvas.r(), t.canvas.g(), t.canvas.b()), None)
         }
     };

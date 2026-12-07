@@ -81,6 +81,18 @@ pub struct SheetView {
     height: f32,
 }
 
+/// What the shown sheet lists, as a number: the info sheet's selection (the Area it sits in is
+/// made again when this changes, see [`show`]), nothing for the other sheets.
+fn content_key(app: &CadApp, sheet: &Sheet) -> u64 {
+    use std::hash::{Hash, Hasher};
+    if !sheet.is_info() {
+        return 0;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    app.session.selection().hash(&mut h);
+    h.finish()
+}
+
 /// What the user chose on a sheet.
 enum Choice {
     None,
@@ -192,7 +204,10 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let mut drag_done = None;
     // A new area per opening: one reused across sheets keeps the size the last one left (an empty
     // closing frame), and an idle screen would then show the next sheet cut to that.
-    let area_id = ui.scope_id().with(("ns_sheet", view.opened.to_bits()));
+    // The same goes for the info sheet when the selection changes while it is open: its list lays
+    // out at the size of the last selection's rows (a taller one is cut, a shorter one leaves a gap)
+    // and an idle screen would stay that way.
+    let area_id = ui.scope_id().with(("ns_sheet", view.opened.to_bits(), content_key(app, &sheet)));
     let out = egui::Area::new(area_id).order(Order::Tooltip).anchor(anchor, offset).show(&ctx, |ui| {
         let below = if float && !side { 0.0 } else { frame.insets.bottom };
         // The side panel keeps a thin bottom margin: a low landscape screen needs the height for lists.
@@ -387,8 +402,7 @@ fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h:
             if title(ui, text(lang, Key::More), lang) {
                 return Choice::Close;
             }
-            let drawing = !app.session.docs.is_empty();
-            if let Some(out) = more::menu(ui, lang, drawing) {
+            if let Some(out) = more::menu(ui, lang, frame.viewing) {
                 return Choice::More(out);
             }
         }
