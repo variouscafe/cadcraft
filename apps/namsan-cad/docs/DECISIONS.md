@@ -31,3 +31,4 @@
 - 2026-12-07 | M2 | 프레임 시간 로그: 뷰가 움직인 동안의 프레임 간격을 모아 제스처가 끝나면 `view motion: N frames, avg .. ms, worst .. ms` 한 줄(info, 태그 namsan, 5프레임 이상일 때). 별도 빌드 옵션 없이 항상 켜짐(비용 무시 가능). 주의: 프레임은 입력/애니메이션이 있을 때만 그려지므로 손가락 이벤트 간격이 느린 adb 입력에선 평균이 크게 나옴(실측 60fps 근거는 애니메이션 구간 16.3ms/42프레임) | 큰 도면 측정은 파일 열기(M3) 이후
 - 2026-12-07 | M2 | 에뮬 멀티터치 주입법: `adb root` 후 `/dev/input/event1`(virtio_input_multi_touch_1, 표시 0 에 연결된 장치; `dumpsys input` 의 DIRECT 모드 장치)에 `sendevent` 로 ABS_MT_SLOT(47)·TRACKING_ID(57)·**PRESSURE(58) 필수**·POSITION_X/Y(53/54)·BTN_TOUCH(330). 압력이 없으면 아무 일도 안 일어남. `adb emu event send` 는 먹히지 않음 | 핀치 검증용. 스크립트는 저장소에 넣지 않음
 - 2026-12-07 | M2 | `Cargo.lock` 에 namsan-cad 의 `cadcraft-geom` 의존 한 줄 추가(Bounds2/Vec2 가 engine 에서 private) | upstream 크레이트 변경 아님
+- 2026-12-07 | M2 검토 | 리드 결정: (1) 드로잉 범위 중심 클램프 유지, 오버스크롤·스프링백은 하지 않음. (2) 진행 중인 플링/트윈을 멈춘 터치는 Tap 을 만들지 않게 삼킨다 — M4 선택 구현 때 `touch.rs` 에서 처리. (3) 60fps 실측은 M3 에서 큰 도면을 열 수 있게 된 뒤 측정 | 표준 모바일 뷰어 동작
