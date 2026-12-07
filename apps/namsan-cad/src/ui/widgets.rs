@@ -58,7 +58,7 @@ pub fn big_button(ui: &mut Ui, label: &str, icon: Icon, primary: bool, id: &str)
 }
 
 /// `c` with its colour channels scaled by `k` (opaque), so white text on it has 4.5:1 contrast.
-fn darken(c: egui::Color32, k: f32) -> egui::Color32 {
+pub fn darken(c: egui::Color32, k: f32) -> egui::Color32 {
     let f = |v: u8| (f32::from(v) * k).round().clamp(0.0, 255.0) as u8;
     egui::Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
 }

@@ -47,8 +47,23 @@ pub struct TouchLayer {
     /// Taps and long presses (canvas points), for the selection of M4.
     pub taps: Vec<Pos2>,
     pub long_presses: Vec<Pos2>,
-    /// A region over the canvas (the warning banner) whose touches belong to the UI, not the view.
-    pub blocked: Option<Rect>,
+    /// Double taps (the zoom already runs): the taps that made them were selections to undo.
+    pub double_taps: Vec<Pos2>,
+    /// Regions over the canvas (banners, sheets, the measure card) whose touches belong to the
+    /// UI, not the view.
+    pub blocked: Vec<Rect>,
+    /// Where the (first) finger on the canvas is now, while it is down.
+    pub finger: Option<Pos2>,
+    /// The touch in progress began while a glide or zoom was running: it only stopped that
+    /// motion, so it must not become a tap, double tap or long press.
+    swallow: bool,
+}
+
+/// The transform of the current view over `rect`.
+pub fn xf(app: &CadApp, rect: Rect) -> Option<(View, Xf)> {
+    let view = app.session.state().ok()?.view();
+    let scale = f64::from(rect.height()) / view.height.max(1e-12);
+    Some((view, Xf { rect, center: view.center, scale, twist: view.twist }))
 }
 
 fn phase(p: TouchPhase) -> Phase {
@@ -78,6 +93,8 @@ impl TouchLayer {
         self.glide = None;
         self.tween = None;
         self.limits = None;
+        self.finger = None;
+        self.swallow = false;
     }
 
     /// Remove the canvas touches (and the pointer echo) from `events`; the touches come back as
@@ -89,7 +106,7 @@ impl TouchLayer {
             let Event::Touch { id, phase: p, pos, .. } = e else { return true };
             let id = id.0;
             let mine = match p {
-                TouchPhase::Start => canvas.contains(*pos) && !self.blocked.is_some_and(|b| b.contains(*pos)) && !self.captured.contains(&id),
+                TouchPhase::Start => canvas.contains(*pos) && !self.blocked.iter().any(|b| b.contains(*pos)) && !self.captured.contains(&id),
                 _ => self.captured.contains(&id),
             };
             if !mine {
@@ -121,15 +138,7 @@ impl TouchLayer {
             return;
         };
         let inputs = self.intercept(&mut raw.events, rect, now);
-        let mut gestures = Vec::new();
-        for input in inputs {
-            if input.phase == Phase::Start {
-                self.glide = None;
-                self.tween = None;
-            }
-            gestures.extend(self.rec.update(input));
-        }
-        gestures.extend(self.rec.tick(now));
+        let gestures = self.recognize(inputs, now);
         let mut moving = !gestures.is_empty() || self.animating();
         for g in gestures {
             self.apply(app, rect, g, now);
@@ -145,6 +154,36 @@ impl TouchLayer {
         if !self.rec.touching() && !self.animating() {
             self.limits = None;
         }
+    }
+
+    /// Run `inputs` through the recognizer. A touch that lands on a running glide or zoom tween
+    /// stops it and is then only a stop: its tap, double tap and long press are dropped.
+    fn recognize(&mut self, inputs: Vec<TouchInput>, now: f64) -> Vec<Gesture> {
+        let mut gestures = Vec::new();
+        for input in inputs {
+            match input.phase {
+                Phase::Start => {
+                    if self.animating() {
+                        self.swallow = true;
+                        log::info!("touch stopped a glide or zoom: it will not be a tap");
+                    }
+                    self.glide = None;
+                    self.tween = None;
+                    self.finger = Some(input.pos);
+                }
+                Phase::Move => self.finger = Some(input.pos),
+                Phase::End | Phase::Cancel => self.finger = None,
+            }
+            gestures.extend(self.rec.update(input));
+        }
+        gestures.extend(self.rec.tick(now));
+        if self.swallow {
+            gestures.retain(|g| !matches!(g, Gesture::Tap(_) | Gesture::DoubleTap(_) | Gesture::LongPress(_)));
+            if self.captured.is_empty() {
+                self.swallow = false;
+            }
+        }
+        gestures
     }
 
     fn record_frame(&mut self, now: f64, moving: bool) {
@@ -167,7 +206,10 @@ impl TouchLayer {
                 self.glide = Some(Glide::new(v));
                 self.anim_last = now;
             }
-            Gesture::DoubleTap(at) => self.start_tween(2.0, at, now),
+            Gesture::DoubleTap(at) => {
+                self.double_taps.push(at);
+                self.start_tween(2.0, at, now);
+            }
             Gesture::TwoFingerTap(at) => self.start_tween(0.5, at, now),
             Gesture::Tap(at) => self.taps.push(at),
             Gesture::LongPress(at) => self.long_presses.push(at),
@@ -203,15 +245,8 @@ impl TouchLayer {
         true
     }
 
-    /// The transform of the current view over `rect`.
-    fn xf(app: &CadApp, rect: Rect) -> Option<(View, Xf)> {
-        let view = app.session.state().ok()?.view();
-        let scale = f64::from(rect.height()) / view.height.max(1e-12);
-        Some((view, Xf { rect, center: view.center, scale, twist: view.twist }))
-    }
-
     fn pan(&mut self, app: &mut CadApp, rect: Rect, d: Vec2) {
-        let Some((view, xf)) = Self::xf(app, rect) else { return };
+        let Some((view, xf)) = xf(app, rect) else { return };
         // The view center stays inside the drawing, so a hard fling cannot lose it.
         let area = self.limits(app, rect).center;
         let c = view.center - xf.screen_delta_to_world(d);
@@ -223,7 +258,7 @@ impl TouchLayer {
     }
 
     fn zoom(&mut self, app: &mut CadApp, rect: Rect, factor: f64, focus: Pos2) {
-        let Some((view, xf)) = Self::xf(app, rect) else { return };
+        let Some((view, xf)) = xf(app, rect) else { return };
         let l = self.limits(app, rect);
         let factor = limit_factor(view.height, factor, l.min_height, l.max_height);
         if (factor - 1.0).abs() > 1e-12 && app.session.zoom_about(factor, xf.to_world(focus)).is_ok() {
@@ -293,7 +328,7 @@ mod tests {
 
     #[test]
     fn a_touch_on_a_blocked_region_over_the_canvas_passes_through() {
-        let mut layer = TouchLayer { blocked: Some(Rect::from_min_max(pos2(0.0, 100.0), pos2(400.0, 150.0))), ..TouchLayer::default() };
+        let mut layer = TouchLayer { blocked: vec![Rect::from_min_max(pos2(0.0, 100.0), pos2(400.0, 150.0))], ..TouchLayer::default() };
         let mut events = vec![touch(1, TouchPhase::Start, 200.0, 120.0)];
         events.extend(pointer(200.0, 120.0));
         assert!(layer.intercept(&mut events, CANVAS, 1.0).is_empty());
@@ -317,6 +352,39 @@ mod tests {
         let mut events = vec![touch(2, TouchPhase::Start, 200.0, 20.0)];
         assert!(layer.intercept(&mut events, CANVAS, 2.0).is_empty());
         assert_eq!(events.len(), 1);
+    }
+
+    fn input(id: u64, phase: Phase, x: f32, y: f32, time: f64) -> TouchInput {
+        TouchInput { id, phase, pos: pos2(x, y), time }
+    }
+
+    #[test]
+    fn a_touch_that_stops_a_glide_is_not_a_tap() {
+        let mut layer = TouchLayer { glide: Some(Glide::new(egui::vec2(800.0, 0.0))), ..TouchLayer::default() };
+        layer.captured.push(1);
+        assert!(layer.recognize(vec![input(1, Phase::Start, 200.0, 300.0, 1.0)], 1.0).is_empty());
+        assert!(layer.glide.is_none(), "the touch stops the glide");
+        layer.captured.clear();
+        let after = layer.recognize(vec![input(1, Phase::End, 200.0, 300.0, 1.05)], 1.05);
+        assert!(!after.iter().any(|g| matches!(g, Gesture::Tap(_) | Gesture::DoubleTap(_))), "{after:?}");
+        // The next touch is an ordinary one again.
+        layer.captured.push(2);
+        layer.recognize(vec![input(2, Phase::Start, 200.0, 300.0, 2.0)], 2.0);
+        layer.captured.clear();
+        let tap = layer.recognize(vec![input(2, Phase::End, 200.0, 300.0, 2.05)], 2.05);
+        assert!(tap.iter().any(|g| matches!(g, Gesture::Tap(_))), "{tap:?}");
+    }
+
+    #[test]
+    fn a_touch_on_a_still_view_taps_and_reports_the_finger() {
+        let mut layer = TouchLayer::default();
+        layer.captured.push(1);
+        layer.recognize(vec![input(1, Phase::Start, 50.0, 60.0, 1.0)], 1.0);
+        assert_eq!(layer.finger, Some(pos2(50.0, 60.0)));
+        layer.captured.clear();
+        let g = layer.recognize(vec![input(1, Phase::End, 50.0, 60.0, 1.05)], 1.05);
+        assert!(g.iter().any(|g| matches!(g, Gesture::Tap(_))));
+        assert_eq!(layer.finger, None);
     }
 
     #[test]

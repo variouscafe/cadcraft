@@ -35,7 +35,7 @@ pub fn pump(app: &mut CadApp, ui: &Ui, state: &mut UiState) {
 fn fail(state: &mut UiState, name: &str, size: u64, raw: &str) {
     log::warn!("open failed: {name}: {raw}");
     let problem = open_error::classify(name, size, raw);
-    state.sheet = Some(Sheet::OpenError { name: name.to_owned(), problem, detail: open_error::detail(raw, DETAIL_CHARS) });
+    state.open_sheet(Sheet::OpenError { name: name.to_owned(), problem, detail: open_error::detail(raw, DETAIL_CHARS) });
 }
 
 fn finish(app: &mut CadApp, state: &mut UiState, f: Finished, ctx: &egui::Context) {

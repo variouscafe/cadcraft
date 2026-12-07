@@ -15,7 +15,11 @@ pub struct Shell {
     app: CadApp,
     state: UiState,
     touch: TouchLayer,
+    last_back: Option<std::time::Instant>,
 }
+
+/// Back presses closer together than this count once.
+const BACK_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(120);
 
 impl Shell {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -33,8 +37,10 @@ impl Shell {
         app.canvas.hide_viewport_label = true;
         app.session.settings.gridmode = false;
         app.session.settings.dynmode = false;
+        // Selected objects are highlighted but show no editing grips (there is no editing).
+        app.session.settings.grips = 0;
         platform::set_wake(cc.egui_ctx.clone());
-        Self { app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default() }
+        Self { app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default(), last_back: None }
     }
 
     /// Follow the system appearance (the Java side reports it).
@@ -55,22 +61,50 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let now = ctx.input(|i| i.time);
+        // One physical press can be reported by both routes (key event and predictive-back
+        // callback) on some systems: presses closer than this are one.
+        let presses = platform::take_backs();
+        if presses > 0 && self.last_back.is_none_or(|t| t.elapsed() > BACK_DEBOUNCE) {
+            self.last_back = Some(std::time::Instant::now());
+            if ui::actions::back(&mut self.app, &mut self.state, now) {
+                platform::exit_app();
+            }
+            ctx.request_repaint();
+        }
         self.sync_language();
         self.sync_theme();
         self.app.logic(ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // Before API 33 the Back key arrives as a key event (winit consumes it, so the activity's
+        // onBackPressed never runs); from API 33 on it comes through `nativeBack`.
+        raw.events.retain(|e| match e {
+            egui::Event::Key { key: egui::Key::BrowserBack, pressed, repeat: false, .. } => {
+                log::info!("back key event reached egui (pressed={pressed})");
+                if !pressed {
+                    platform::note_back();
+                }
+                false
+            }
+            _ => true,
+        });
         self.app.raw_input_hook(ctx, raw);
         self.app.before_input(ctx);
-        let viewing = self.state.screen == ui::Screen::Viewer && !self.app.session.docs.is_empty() && self.state.sheet.is_none();
+        let viewing = self.state.screen == ui::Screen::Viewer && !self.app.session.docs.is_empty() && !self.state.modal_open();
         let insets = Insets::current_px().to_points(ctx.pixels_per_point());
-        self.touch.blocked = self.state.partial_read.then(|| ui::banner::rect(ctx.content_rect(), insets));
+        // The banner, the sheet and the measure card sit over the canvas: their touches are the UI's.
+        let banner = self.state.partial_read.then(|| ui::banner::rect(ctx.content_rect(), insets));
+        self.touch.blocked = banner.into_iter().chain(self.state.sheet_rect).chain(self.state.measure_rect).collect();
         self.touch.process(&mut self.app, ctx, raw, viewing);
         self.state.view_moved |= self.touch.take_moved();
-        // Taps and long presses are for the selection of M4; for now they only reach the log.
-        for at in self.touch.taps.drain(..) {
-            log::debug!("tap at {at:?}");
+        self.state.finger = self.touch.finger;
+        let now = raw.time.unwrap_or(0.0);
+        let taps = std::mem::take(&mut self.touch.taps);
+        let doubles = std::mem::take(&mut self.touch.double_taps).len();
+        if let Some(rect) = ui::actions::canvas_rect(&self.app).filter(|_| viewing) {
+            ui::actions::taps(&mut self.app, &mut self.state, rect, &taps, doubles, now);
         }
         for at in self.touch.long_presses.drain(..) {
             log::debug!("long press at {at:?}");
@@ -80,10 +114,13 @@ impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let insets = Insets::current_px().to_points(ui.ctx().pixels_per_point());
         let frame = ui::Frame { insets, lang: Lang::from_code(self.app.language()) };
-        let Self { app, state, touch } = self;
+        let Self { app, state, touch, .. } = self;
         state.inbox_check |= platform::take_inbox_dirty();
         if std::mem::take(&mut state.pick_requested) {
             platform::pick_file();
+        }
+        if let Some(t) = state.copy_request.take() {
+            platform::copy_text(&t);
         }
         let was_moved = state.view_moved;
         mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));

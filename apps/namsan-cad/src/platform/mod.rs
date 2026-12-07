@@ -2,17 +2,19 @@
 
 mod bridge;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::insets;
 
-pub use bridge::{data_dir, pick_file, set_app};
+pub use bridge::{copy_text, data_dir, exit_app, pick_file, set_app};
 
 static KOREAN: AtomicBool = AtomicBool::new(false);
 static NIGHT: AtomicBool = AtomicBool::new(true);
 /// Java finished copying a file into the inbox.
 static INBOX_DIRTY: AtomicBool = AtomicBool::new(false);
+/// Back presses Java reported and the UI has not handled yet.
+static BACKS: AtomicU32 = AtomicU32::new(0);
 /// The egui context, to wake the UI from the Java thread that finished a copy.
 static WAKE: OnceLock<Mutex<egui::Context>> = OnceLock::new();
 
@@ -24,6 +26,16 @@ pub fn set_wake(ctx: egui::Context) {
 /// Whether a file arrived since the last call.
 pub fn take_inbox_dirty() -> bool {
     INBOX_DIRTY.swap(false, Ordering::AcqRel)
+}
+
+/// A Back key event reached the UI itself (systems before API 33, where winit consumes it).
+pub fn note_back() {
+    BACKS.fetch_add(1, Ordering::AcqRel);
+}
+
+/// How many Back presses arrived since the last call.
+pub fn take_backs() -> u32 {
+    BACKS.swap(0, Ordering::AcqRel)
 }
 
 /// Whether the system is in dark mode (reported by `MainActivity`; dark until the first report).
@@ -76,6 +88,32 @@ pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeNight(_env:
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeInboxReady(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void) {
     INBOX_DIRTY.store(true, Ordering::Release);
+    if let Some(ctx) = WAKE.get().and_then(|m| m.lock().ok()) {
+        ctx.request_repaint();
+    }
+}
+
+/// `MainActivity.nativeBack()`: the Back key or gesture (from `onBackPressed` or the predictive
+/// back callback), on the UI thread. Counted and the UI woken; the chain is decided in Rust.
+// SAFETY: a JNI entry point; the symbol name is fixed by the JVM, it takes no arguments and only
+// bumps a counter and asks egui (thread safe) for a repaint.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeBack(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void) {
+    BACKS.fetch_add(1, Ordering::AcqRel);
+    if let Some(ctx) = WAKE.get().and_then(|m| m.lock().ok()) {
+        ctx.request_repaint();
+    }
+}
+
+/// `MainActivity.nativeIme(int bottom)`: the on-screen keyboard's height in physical pixels (0
+/// when hidden). Marks nothing dirty itself; the UI is woken to lay the sheets out again.
+// SAFETY: a JNI entry point; the symbol name is fixed by the JVM and it only stores an integer
+// and asks egui (thread safe) for a repaint.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeIme(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void, bottom: i32) {
+    insets::set_ime_px(bottom);
     if let Some(ctx) = WAKE.get().and_then(|m| m.lock().ok()) {
         ctx.request_repaint();
     }

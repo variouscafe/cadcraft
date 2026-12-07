@@ -7,13 +7,16 @@
 //! `cargo clippy` run on the desktop too.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod back;
 pub mod format;
 pub mod gesture;
 pub mod insets;
 pub mod library;
+pub mod measure;
 pub mod motion;
 pub mod open_error;
 pub mod recent;
+pub mod select;
 pub mod store;
 pub mod strings;
 pub mod touch;

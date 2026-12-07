@@ -77,7 +77,7 @@ fn recent_section(ui: &mut Ui, state: &mut UiState, frame: Frame, width: f32) {
         for e in &entries {
             match recent_row(ui, state, frame, width, e, now) {
                 RowAction::Open => state.library.open_recent(&e.id, ui.ctx()),
-                RowAction::Menu => state.sheet = Some(Sheet::RecentActions { id: e.id.clone(), name: e.name.clone() }),
+                RowAction::Menu => state.open_sheet(Sheet::RecentActions { id: e.id.clone(), name: e.name.clone() }),
                 RowAction::None => {}
             }
             ui.add_space(8.0);

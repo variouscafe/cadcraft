@@ -6,9 +6,10 @@ use cadcraft_ui_egui::canvas;
 use cadcraft_ui_egui::icons::Icon;
 use egui::{Align2, FontId, Rect, Ui, pos2, vec2};
 
+use super::sheet::Sheet;
 use super::tokens::{self, Palette};
 use super::widgets::{icon_button, toolbar_item};
-use super::{Frame, Screen, UiState};
+use super::{Frame, Screen, UiState, actions, measure_bar};
 use crate::strings::{Key, text};
 
 /// Toolbar entries: icon, label, and whether tapping works yet.
@@ -43,6 +44,7 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
             state.landscape = Some(landscape);
             state.canvas_height = Some(height);
             canvas::show(app, ui);
+            measure_bar::overlay(ui, app, state, frame);
         }
     });
 }
@@ -63,7 +65,7 @@ fn top_bar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let back = Rect::from_min_size(pos2(row.left() + 4.0, row.top() + 4.0), vec2(tokens::MIN_TOUCH, tokens::MIN_TOUCH));
     let more = Rect::from_min_size(pos2(row.right() - 4.0 - tokens::MIN_TOUCH, row.top() + 4.0), vec2(tokens::MIN_TOUCH, tokens::MIN_TOUCH));
     if icon_button(ui, back, Icon::ChevronLeft, text(frame.lang, Key::Back), "top_back") {
-        close_drawing(app, state);
+        actions::close_drawing(app, state);
     }
     if icon_button(ui, more, Icon::Menu, text(frame.lang, Key::More), "top_more") {
         state.toast(Key::ComingSoon, ui.input(|i| i.time));
@@ -99,16 +101,6 @@ pub(super) fn elide(ui: &Ui, s: &str, font: &FontId, width: f32) -> String {
     "…".to_owned()
 }
 
-fn close_drawing(app: &mut CadApp, state: &mut UiState) {
-    let index = app.session.active;
-    if let Err(e) = app.run("close", serde_json::json!({ "index": index })) {
-        log::warn!("closing the drawing failed: {e}");
-    }
-    state.screen = Screen::Start;
-    state.view_moved = false;
-    state.partial_read = false;
-}
-
 fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let r = ui.max_rect();
     let i = frame.insets;
@@ -116,8 +108,18 @@ fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let w = row.width() / ITEMS.len() as f32;
     for (n, (icon, key)) in ITEMS.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(row.left() + w * n as f32, row.top()), vec2(w, tokens::TOOLBAR));
-        if toolbar_item(ui, cell, *icon, text(frame.lang, *key), false, &format!("tool_{n}")) {
+        let active = match key {
+            Key::Layers => matches!(state.sheet, Some(Sheet::Layers(_))) && state.sheet_open(),
+            Key::Layouts => matches!(state.sheet, Some(Sheet::Layouts(_))) && state.sheet_open(),
+            Key::Measure => state.measure.active(),
+            _ => false,
+        };
+        if toolbar_item(ui, cell, *icon, text(frame.lang, *key), active, &format!("tool_{n}")) {
+            let now = ui.input(|i| i.time);
             match key {
+                Key::Layers => actions::toggle_layers(app, state, now),
+                Key::Layouts => actions::toggle_layouts(app, state, now),
+                Key::Measure => actions::toggle_measure(app, state),
                 Key::Fit => {
                     state.view_moved = false;
                     if let Err(e) = app.run("zoom.extents", serde_json::json!({})) {

@@ -37,12 +37,18 @@ public class MainActivity extends NativeActivity {
 
     private static native void nativeInsets(int left, int top, int right, int bottom);
 
+    /** The on-screen keyboard's height from the bottom edge, in pixels (0 when hidden). */
+    private static native void nativeIme(int bottom);
+
     private static native void nativeLocale(boolean korean);
 
     private static native void nativeNight(boolean night);
 
     /** A file finished copying into filesDir/inbox (called from a worker thread). */
     private static native void nativeInboxReady();
+
+    /** The Back key or gesture: Rust decides what it closes (sheet, measuring, selection, drawing). */
+    private static native void nativeBack();
 
     private static final int REQ_PICK = 4001;
 
@@ -70,6 +76,13 @@ public class MainActivity extends NativeActivity {
         });
         reportLocale();
         applyBarAppearance();
+        // targetSdk 33+ apps get Back through the predictive-back dispatcher only (no key event,
+        // no onBackPressed); older systems deliver the key event to Rust (winit -> egui) or call
+        // onBackPressed below.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> nativeBack());
+        }
         // A launch from "open with" / share; not when the system recreates us (state restored)
         // or restarts us from the recents list, or the same file would open again.
         if (savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
@@ -82,6 +95,43 @@ public class MainActivity extends NativeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        // Only reached before API 33 (and only when the key event was not consumed natively).
+        nativeBack();
+    }
+
+    /**
+     * Leaves the app: Rust calls this when Back has nothing left to close. The task is finished,
+     * and the process is ended shortly after. winit does not stop its event loop when the activity
+     * is destroyed (and cannot create a second loop in the same process), so a process left alive
+     * would block NativeActivity's onDestroy (an ANR) and could not start the app again.
+     */
+    public void exitApp() {
+        runOnUiThread(this::finishAndRemoveTask);
+        // Not on the main thread: its onDestroy would wait for the native thread.
+        new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+                // Ending the process anyway.
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, "namsan-exit").start();
+    }
+
+    /** Puts text on the clipboard (called from Rust through JNI, on any thread). */
+    public void copyText(String text) {
+        runOnUiThread(() -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Namsan CAD", text));
+            }
+        });
     }
 
     /** Opens the system document picker (called from Rust through JNI, on any thread). */
@@ -235,6 +285,7 @@ public class MainActivity extends NativeActivity {
             bottom = insets.getSystemWindowInsetBottom();
         }
         nativeInsets(left, top, right, bottom);
+        nativeIme(Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0);
     }
 
     private void reportLocale() {

@@ -1,7 +1,12 @@
 //! The mobile screens. Platform independent (egui + the engine only), so it builds and lints on
 //! the desktop; the Android shell in `shell.rs` feeds it the insets and language.
 
+pub mod actions;
 pub mod banner;
+pub mod info;
+pub mod layers;
+pub mod layouts;
+pub mod measure_bar;
 pub mod open;
 pub mod sheet;
 pub mod start;
@@ -40,6 +45,19 @@ pub struct UiState {
     pub thumbs: thumbs::Thumbs,
     /// The sheet showing over the screen, if any.
     pub sheet: Option<sheet::Sheet>,
+    pub sheet_view: sheet::SheetView,
+    /// Where the sheet is (last frame), so the canvas leaves its touches alone.
+    pub sheet_rect: Option<Rect>,
+    pub measure: crate::measure::Measure,
+    /// Where the measure card is (last frame).
+    pub measure_rect: Option<Rect>,
+    /// The finger on the canvas, for the measure snap preview.
+    pub finger: Option<egui::Pos2>,
+    /// The state before the last tap, to undo it when the tap turns out to be half of a double
+    /// tap (which zooms): the time of that tap and the state.
+    pub tap_undo: Option<(f64, actions::TapUndo)>,
+    /// Text to put on the clipboard (the shell hands it to the system).
+    pub copy_request: Option<String>,
     /// The drawing just opened was read with parts left out: show the banner.
     pub partial_read: bool,
     /// The user asked for the system file picker (the shell takes this and shows it).
@@ -63,6 +81,13 @@ impl UiState {
             library: Library::new(root),
             thumbs: thumbs::Thumbs::default(),
             sheet: None,
+            sheet_view: sheet::SheetView::default(),
+            sheet_rect: None,
+            measure: crate::measure::Measure::Off,
+            measure_rect: None,
+            finger: None,
+            copy_request: None,
+            tap_undo: None,
             partial_read: false,
             pick_requested: false,
             inbox_check: true,
@@ -92,9 +117,25 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     if state.screen == Screen::Viewer {
         banner::show(ui, state, frame);
     }
-    sheet::show(ui, state, frame);
+    if state.screen == Screen::Viewer {
+        measure_card(app, ui, state, frame);
+    }
+    sheet::show(app, ui, state, frame);
     open::progress(ui, state, frame);
     draw_toast(ui, state, frame);
+}
+
+/// The measure card, and what its buttons ask for.
+fn measure_card(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
+    match measure_bar::card(app, ui, state, frame) {
+        measure_bar::Action::None => {}
+        measure_bar::Action::End => actions::end_measure(state),
+        measure_bar::Action::Again => state.measure = crate::measure::Measure::First,
+        measure_bar::Action::Copy(s) => {
+            state.copy_request = Some(s);
+            state.toast(Key::Copied, ui.input(|i| i.time));
+        }
+    }
 }
 
 fn draw_toast(ui: &Ui, state: &mut UiState, frame: Frame) {
@@ -112,7 +153,8 @@ fn draw_toast(ui: &Ui, state: &mut UiState, frame: Frame) {
     let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("ns_toast")));
     let galley = painter.layout_no_wrap(message.to_owned(), FontId::proportional(tokens::BODY), p.on_toast);
     let size = galley.size() + vec2(32.0, 24.0);
-    let bottom = screen.bottom() - frame.insets.bottom - tokens::TOOLBAR - 24.0;
+    // Above the toolbar, or above the measure card when that is showing.
+    let bottom = state.measure_rect.map_or(screen.bottom() - frame.insets.bottom - tokens::TOOLBAR - 24.0, |r| r.top() - 12.0);
     let rect = Rect::from_center_size(pos2(screen.center().x, bottom - size.y * 0.5), size);
     painter.rect_filled(rect, tokens::RADIUS, p.toast);
     painter.galley(rect.center() - galley.size() * 0.5, galley, p.on_toast);
