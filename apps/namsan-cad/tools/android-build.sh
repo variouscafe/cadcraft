@@ -7,6 +7,10 @@ MODE=${1:-debug}
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/29.0.13113456}
 export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}
+# Korean UI font: a subset of craft-fonts' NanumGothic, embedded by crates/fonts/build.rs.
+[ -f target-fonts/fonts/manifest.txt ] || tools/fonts-subset/build.sh >/dev/null
+export CRAFT_FONTS_DIR=${CRAFT_FONTS_DIR:-$PWD/target-fonts}
+# CRAFT_I18N_DIR (engine messages in Korean) is not set: see DECISIONS.md (M1).
 rm -rf android/app/src/main/jniLibs
 ABIS=(-t arm64-v8a)
 [ "$MODE" != debug ] && ABIS=(-t arm64-v8a -t x86_64)

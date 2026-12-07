@@ -1,13 +1,20 @@
 //! Namsan CAD: the mobile DWG/DXF viewer for Android.
 //!
 //! A LOCAL addition to the fork: the same [`cadcraft_ui_egui::CadApp`] the desktop and web apps
-//! run, started through eframe's NativeActivity backend. Build the APK with
-//! `apps/namsan-cad/tools/android-build.sh`. The lib is empty on other targets so a
-//! workspace-wide `cargo build` still passes on the desktop.
+//! run, started through eframe's NativeActivity backend, with a phone-first shell on top. Build
+//! the APK with `apps/namsan-cad/tools/android-build.sh`. Everything except the Android entry
+//! point, the engine hooks and the eframe shell is platform independent, so `cargo test` and
+//! `cargo clippy` run on the desktop too.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+pub mod insets;
+pub mod strings;
+pub mod ui;
 
 #[cfg(target_os = "android")]
 mod io_hooks;
+#[cfg(target_os = "android")]
+mod platform;
 #[cfg(target_os = "android")]
 mod shell;
 

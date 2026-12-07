@@ -1,1 +1,3 @@
 out/
+target-fonts/
+tools/fonts-subset/.venv/

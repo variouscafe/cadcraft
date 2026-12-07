@@ -1,11 +1,18 @@
-//! The eframe app: owns the [`CadApp`] and, for now, shows its full interface with the sample
-//! drawing open. The phone-first viewer layout replaces the desktop chrome in the next step.
+//! The eframe app: owns the [`CadApp`] and the mobile UI state, and feeds the screens the insets
+//! and language each frame.
 
 use cadcraft_engine::Session;
-use cadcraft_ui_egui::{CadApp, Services};
+use cadcraft_ui_egui::theme::ThemePref;
+use cadcraft_ui_egui::{CadApp, Services, mobile};
+
+use crate::insets::Insets;
+use crate::platform;
+use crate::strings::Lang;
+use crate::ui::{self, UiState};
 
 pub struct Shell {
     app: CadApp,
+    state: UiState,
 }
 
 impl Shell {
@@ -18,15 +25,35 @@ impl Shell {
         } else {
             log::warn!("no wgpu render state: the canvas draws with egui shapes");
         }
-        if let Err(e) = app.run("ui.sample", serde_json::json!({})) {
-            log::warn!("sample drawing did not open: {e:?}");
+        // A viewer: no command line, ViewCube, viewport label, grid or dynamic input on the canvas.
+        app.ui.show_command_line = false;
+        app.ui.show_viewcube = false;
+        app.canvas.hide_viewport_label = true;
+        app.session.settings.gridmode = false;
+        app.session.settings.dynmode = false;
+        Self { app, state: UiState::new() }
+    }
+
+    /// Follow the system appearance (the Java side reports it).
+    fn sync_theme(&mut self) {
+        // The system appearance until M5 adds the explicit setting (ThemePref::System would
+        // need winit to report the theme, which NativeActivity does not).
+        self.app.ui.theme = if platform::system_is_dark() { ThemePref::Dark } else { ThemePref::Light };
+    }
+
+    /// Follow the system language (the Java side reports it; an explicit setting comes in M5).
+    fn sync_language(&mut self) {
+        let want = if platform::system_is_korean() { "ko" } else { "en" };
+        if self.app.system_languages.first().map(String::as_str) != Some(want) {
+            self.app.system_languages = vec![want.to_owned()];
         }
-        Self { app }
     }
 }
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.sync_language();
+        self.sync_theme();
         self.app.logic(ctx);
     }
 
@@ -36,6 +63,9 @@ impl eframe::App for Shell {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.app.ui(ui);
+        let insets = Insets::current_px().to_points(ui.ctx().pixels_per_point());
+        let frame = ui::Frame { insets, lang: Lang::from_code(self.app.language()) };
+        let Self { app, state } = self;
+        mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));
     }
 }
