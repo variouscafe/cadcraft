@@ -87,7 +87,10 @@ impl UiState {
     pub fn new(root: std::path::PathBuf) -> Self {
         let settings_path = root.join("settings.json");
         let exports = crate::export::Exports::new(&root);
-        Self {
+        // A report left by a crash: shown once, then forgotten.
+        let last_problem = crate::crash::pending(&root);
+        crate::crash::dismiss(&root);
+        let mut me = Self {
             settings: crate::settings::Settings::load(&settings_path),
             settings_path,
             settings_changed: true,
@@ -112,7 +115,11 @@ impl UiState {
             partial_read: false,
             pick_requested: false,
             inbox_check: true,
+        };
+        if let Some(report) = last_problem {
+            me.open_sheet(sheet::Sheet::LastProblem(report));
         }
+        me
     }
 
     /// Change a setting, keep it, and tell the shell to apply it.
@@ -121,6 +128,13 @@ impl UiState {
         self.settings_changed = true;
         if let Err(e) = self.settings.save(&self.settings_path) {
             log::warn!("could not save the settings: {e}");
+        }
+    }
+
+    /// Forget what a failed start recorded about the graphics path.
+    pub fn reset_gpu_record(&self) {
+        if let Some(root) = self.settings_path.parent() {
+            crate::gpu::clear(root);
         }
     }
 

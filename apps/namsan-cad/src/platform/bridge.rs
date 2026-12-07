@@ -34,6 +34,14 @@ pub fn exit_app() {
     }
 }
 
+/// Start the app again in a new process (`MainActivity.restartApp()`): used when the graphics
+/// path failed and the next start will take a different one. The current process ends.
+pub fn restart_app() {
+    if let Err(e) = call_activity(Call::Restart) {
+        log::warn!("could not restart the app: {e}");
+    }
+}
+
 /// Put `text` on the system clipboard (`MainActivity.copyText`).
 pub fn copy_text(text: &str) {
     if let Err(e) = call_activity(Call::Copy(text)) {
@@ -67,6 +75,7 @@ pub fn share_file(path: &std::path::Path, mime: &str, title: &str) {
 enum Call<'a> {
     Pick,
     Exit,
+    Restart,
     Copy(&'a str),
     Theme(i32),
     Rotation(bool),
@@ -85,6 +94,7 @@ fn call_activity(call: Call<'_>) -> Result<(), String> {
         match call {
             Call::Pick => env.call_method(&activity, jni_str!("pickFile"), jni_sig!(() -> void), &[])?,
             Call::Exit => env.call_method(&activity, jni_str!("exitApp"), jni_sig!(() -> void), &[])?,
+            Call::Restart => env.call_method(&activity, jni_str!("restartApp"), jni_sig!(() -> void), &[])?,
             Call::Copy(t) => {
                 let s = env.new_string(t)?;
                 env.call_method(&activity, jni_str!("copyText"), jni_sig!((text: JString) -> void), &[JValue::Object(&s)])?

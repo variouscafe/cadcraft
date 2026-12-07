@@ -5,6 +5,7 @@ use cadcraft_engine::Session;
 use cadcraft_ui_egui::theme::ThemePref;
 use cadcraft_ui_egui::{CadApp, Services, mobile};
 
+use crate::gpu::{self, Plan, Record};
 use crate::insets::Insets;
 use crate::platform;
 use crate::strings::{Key, Lang, text};
@@ -12,21 +13,28 @@ use crate::touch::TouchLayer;
 use crate::ui::{self, UiState};
 
 pub struct Shell {
+    /// The graphics path this run started with and the app folder, until a few frames have been
+    /// shown and the path is recorded as working.
+    gpu_pending: Option<(Plan, std::path::PathBuf, u32)>,
     app: CadApp,
     state: UiState,
     touch: TouchLayer,
     last_back: Option<std::time::Instant>,
 }
 
+/// Frames drawn before a graphics path counts as working.
+const GPU_CONFIRM_FRAMES: u32 = 5;
 /// Back presses closer together than this count once.
 const BACK_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(120);
 
 impl Shell {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, plan: Plan, root: std::path::PathBuf) -> Self {
         cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
         let services = Services { no_file_system: true, ..Services::default() };
         let mut app = CadApp::new(Session::new(), services);
         if let Some(rs) = &cc.wgpu_render_state {
+            let info = rs.adapter.get_info();
+            log::info!("graphics: {:?} {} ({:?})", info.backend, info.name, info.device_type);
             app.set_wgpu(rs, None);
         } else {
             log::warn!("no wgpu render state: the canvas draws with egui shapes");
@@ -40,7 +48,7 @@ impl Shell {
         // Selected objects are highlighted but show no editing grips (there is no editing).
         app.session.settings.grips = 0;
         platform::set_wake(cc.egui_ctx.clone());
-        Self { app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default(), last_back: None }
+        Self { gpu_pending: Some((plan, root, 0)), app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default(), last_back: None }
     }
 
     /// The chosen appearance, or the system's (the Java side reports it; `ThemePref::System`
@@ -140,6 +148,14 @@ impl eframe::App for Shell {
             let lang = Lang::from_code(app.language());
             let title = text(lang, if ready.kind == crate::export::Kind::Png { Key::ShareTitleImage } else { Key::ShareTitlePdf });
             platform::share_file(&ready.path, ready.kind.mime(), title);
+        }
+        // A few frames shown: this graphics path works, so the next start keeps it.
+        if let Some((plan, root, frames)) = &mut self.gpu_pending {
+            *frames += 1;
+            if *frames >= GPU_CONFIRM_FRAMES {
+                gpu::save(root, Record { plan: *plan, worked: true });
+                self.gpu_pending = None;
+            }
         }
         let was_moved = state.view_moved;
         mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));

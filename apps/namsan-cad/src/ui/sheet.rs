@@ -24,6 +24,8 @@ const HALF: f32 = 0.55;
 const HANDLE: f32 = 28.0;
 /// Width of the landscape side panel.
 const SIDE_WIDTH: f32 = 360.0;
+/// Space under the side panel's content, above the navigation bar inset.
+const SIDE_FOOT: f32 = 6.0;
 
 pub enum Sheet {
     /// A drawing could not be opened.
@@ -41,12 +43,14 @@ pub enum Sheet {
     Settings,
     About,
     Licenses(license::State),
+    /// The app ended unexpectedly last time; the report it left.
+    LastProblem(String),
 }
 
 impl Sheet {
     /// Modal sheets dim the screen and own every touch.
     pub fn modal(&self) -> bool {
-        matches!(self, Self::OpenError { .. } | Self::RecentActions { .. } | Self::More)
+        matches!(self, Self::OpenError { .. } | Self::RecentActions { .. } | Self::More | Self::LastProblem(_))
     }
 
     /// Panel sheets have two heights and a list.
@@ -188,14 +192,16 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let mut drag_done = None;
     let out = egui::Area::new(ui.scope_id().with("ns_sheet")).order(Order::Tooltip).anchor(anchor, offset).show(&ctx, |ui| {
         let below = if float && !side { 0.0 } else { frame.insets.bottom };
-        let margin = egui::Margin { left: tokens::GUTTER as i8, right: tokens::GUTTER as i8, top: if side { 8 } else { 0 }, bottom: (below + tokens::GUTTER) as i8 };
+        // The side panel keeps a thin bottom margin: a low landscape screen needs the height for lists.
+        let foot = if side { SIDE_FOOT } else { tokens::GUTTER };
+        let margin = egui::Margin { left: tokens::GUTTER as i8, right: tokens::GUTTER as i8, top: if side { 6 } else { 0 }, bottom: (below + foot) as i8 };
         let round = if float || side { 20 } else { 0 };
         let corners = if side { egui::CornerRadius { nw: 20, ne: 0, sw: 20, se: 0 } } else { egui::CornerRadius { nw: 20, ne: 20, sw: round, se: round } };
         egui::Frame::NONE.fill(p.screen).stroke(egui::Stroke::new(1.0, p.bar_border)).corner_radius(corners).inner_margin(margin).show(ui, |ui| {
             ui.set_width(width - 2.0 * tokens::GUTTER);
             let height = if side { side_h } else { panel_h };
             if side {
-                ui.set_height(side_h - 8.0 - tokens::GUTTER - frame.insets.bottom);
+                ui.set_height(side_h - 6.0 - SIDE_FOOT - frame.insets.bottom);
             } else if sheet.panel() {
                 ui.set_height(panel_h - frame.insets.bottom - tokens::GUTTER);
             }
@@ -203,7 +209,7 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
                 if !side {
                     drag_done = handle(ui, view, frame.lang);
                 }
-                choice = body(app, ui, &mut sheet, frame, height, &settings);
+                choice = body(app, ui, &mut sheet, frame, height, side, &settings);
             });
         });
     });
@@ -292,7 +298,7 @@ fn title(ui: &mut Ui, label: &str, lang: Lang) -> bool {
     super::widgets::icon_button(ui, x, cadcraft_ui_egui::icons::Icon::Close, text(lang, Key::Close), "sheet_x")
 }
 
-fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h: f32, settings: &crate::settings::Settings) -> Choice {
+fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h: f32, compact: bool, settings: &crate::settings::Settings) -> Choice {
     let p = Palette::get();
     let lang = frame.lang;
     match sheet {
@@ -315,6 +321,17 @@ fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h:
                 return Choice::Close;
             }
         }
+        Sheet::LastProblem(report) => {
+            ui.label(RichText::new(text(lang, Key::LastProblemTitle)).font(FontId::proportional(20.0)).color(p.text).strong());
+            ui.add_space(12.0);
+            ui.add(egui::Label::new(RichText::new(text(lang, Key::LastProblemHint)).font(FontId::proportional(tokens::BODY)).color(p.text)).wrap());
+            ui.add_space(12.0);
+            ui.add(egui::Label::new(RichText::new(format!("{}: {report}", text(lang, Key::Details))).font(FontId::proportional(12.0)).color(p.text_dim)).wrap());
+            ui.add_space(20.0);
+            if text_button(ui, text(lang, Key::Close), ButtonStyle::Primary, "sheet_close") {
+                return Choice::Close;
+            }
+        }
         Sheet::RecentActions { id, name } => {
             ui.label(RichText::new(name.as_str()).font(FontId::proportional(18.0)).color(p.text).strong());
             ui.add_space(8.0);
@@ -329,11 +346,13 @@ fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h:
             }
         }
         Sheet::Layers(st) => {
-            if title(ui, text(lang, Key::Layers), lang) {
+            if !compact && title(ui, text(lang, Key::Layers), lang) {
                 return Choice::Close;
             }
-            if let Some(a) = layers::body(ui, st, lang, panel_h) {
-                return Choice::Layer(a);
+            match layers::body(ui, st, lang, panel_h, compact) {
+                layers::Out::None => {}
+                layers::Out::Close => return Choice::Close,
+                layers::Out::Act(a) => return Choice::Layer(a),
             }
         }
         Sheet::Layouts(st) => {

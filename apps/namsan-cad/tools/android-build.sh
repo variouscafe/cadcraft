@@ -14,7 +14,12 @@ export CRAFT_FONTS_DIR=${CRAFT_FONTS_DIR:-$PWD/target-fonts}
 rm -rf android/app/src/main/jniLibs
 ABIS=(-t arm64-v8a)
 [ "$MODE" != debug ] && ABIS=(-t arm64-v8a -t x86_64)
-cargo ndk "${ABIS[@]}" -P 28 -o android/app/src/main/jniLibs build --release -p namsan-cad --lib
+cargo ndk "${ABIS[@]}" -P 28 -o android/app/src/main/jniLibs build --release -p namsan-cad --lib --bin namsan-dwg-worker
+# The DWG worker is an executable; Gradle only packages lib*.so, so it ships under that name.
+for abi in arm64-v8a x86_64; do
+  case $abi in arm64-v8a) triple=aarch64-linux-android ;; x86_64) triple=x86_64-linux-android ;; esac
+  [ -d "android/app/src/main/jniLibs/$abi" ] && cp "../../target/$triple/release/namsan-dwg-worker" "android/app/src/main/jniLibs/$abi/libdwgworker.so"
+done
 cd android
 [ -f local.properties ] || echo "sdk.dir=$ANDROID_HOME" > local.properties
 case "$MODE" in

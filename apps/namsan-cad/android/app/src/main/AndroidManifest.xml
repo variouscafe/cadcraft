@@ -18,6 +18,14 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Restarts the app in a new process after a graphics failure; see RestartActivity. -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

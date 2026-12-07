@@ -36,11 +36,13 @@ pub struct Settings {
     pub lineweights: bool,
     /// Keep the screen in its current orientation.
     pub rotation_lock: bool,
+    /// Draw through OpenGL ES instead of Vulkan (a hidden option; takes effect on the next start).
+    pub gl_compat: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, language: LangChoice::System, lineweights: false, rotation_lock: false }
+        Self { theme: ThemeChoice::System, language: LangChoice::System, lineweights: false, rotation_lock: false, gl_compat: false }
     }
 }
 
@@ -117,6 +119,7 @@ impl Settings {
             "language": self.language.code(),
             "lineweights": self.lineweights,
             "rotation_lock": self.rotation_lock,
+            "gl_compat": self.gl_compat,
         })
     }
 
@@ -135,6 +138,9 @@ impl Settings {
         }
         if let Some(b) = v.get("rotation_lock").and_then(Value::as_bool) {
             out.rotation_lock = b;
+        }
+        if let Some(b) = v.get("gl_compat").and_then(Value::as_bool) {
+            out.gl_compat = b;
         }
         out
     }
@@ -159,12 +165,12 @@ mod tests {
     #[test]
     fn defaults_follow_the_system_with_hairlines() {
         let s = Settings::default();
-        assert_eq!((s.theme, s.language, s.lineweights, s.rotation_lock), (ThemeChoice::System, LangChoice::System, false, false));
+        assert_eq!((s.theme, s.language, s.lineweights, s.rotation_lock, s.gl_compat), (ThemeChoice::System, LangChoice::System, false, false, false));
     }
 
     #[test]
     fn json_round_trips() {
-        let s = Settings { theme: ThemeChoice::Dark, language: LangChoice::Ko, lineweights: true, rotation_lock: true };
+        let s = Settings { theme: ThemeChoice::Dark, language: LangChoice::Ko, lineweights: true, rotation_lock: true, gl_compat: true };
         assert_eq!(Settings::from_json_str(&s.to_json().to_string()), s);
     }
 

@@ -85,13 +85,27 @@ pub struct Job {
 /// Render `job` to the bytes of the file.
 pub fn render(job: &Job) -> Result<Vec<u8>, String> {
     match job.kind {
-        Kind::Png => cadcraft_io::png_framed(&job.drawing, &job.space, job.size.0, job.size.1, job.window).map_err(|e| e.to_string()),
+        Kind::Png => png_paper(&job.drawing, &job.space, job.size, job.window),
         Kind::Pdf => {
             let opts = PdfOptions { compress: true, title: job.title.clone(), ..PdfOptions::default() };
             cadcraft_io::pdf(&job.drawing, &job.space, &opts).map_err(|e| e.to_string())
         }
     }
 }
+
+/// The PNG the same way `cadcraft_io::png_framed` renders it, but on white paper like the PDF
+/// (the engine's default raster background is the dark canvas). Colours that would vanish on
+/// white (white, light grey) are drawn dark by the rasteriser's `display_rgb`, as in the PDF.
+fn png_paper(drawing: &Drawing, space: &Space, size: (u32, u32), window: Option<Bounds2>) -> Result<Vec<u8>, String> {
+    let options = cadcraft_render::Options { transparency: true, ..cadcraft_render::Options::default() };
+    let list = cadcraft_render::build(drawing, space, &options);
+    let view = cadcraft_io::png_view(&list.bounds, size.0, size.1, window);
+    let raster = cadcraft_render::raster::RasterOptions { background: PAPER, ..cadcraft_render::raster::RasterOptions::default() };
+    cadcraft_render::raster::render_png(&list, &view, &raster).ok_or_else(|| "render failed".to_owned())
+}
+
+/// The paper colour of PNG exports.
+const PAPER: cadcraft_color::Rgb = cadcraft_color::Rgb(255, 255, 255);
 
 /// A finished export.
 pub struct Ready {
@@ -213,6 +227,9 @@ mod tests {
         let mut job = Job { kind: Kind::Png, drawing: std::sync::Arc::new(drawing), space: Space::Model, window, size: (300, 200), title: "apartment.dxf".into() };
         let png = render(&job).expect("png");
         assert_eq!(&png[..4], b"\x89PNG");
+        // White paper like the PDF: the corner pixel is white, not the dark canvas.
+        let raster = cadcraft_io::raster::decode(&png).expect("png decodes");
+        assert_eq!(raster.pixel(0, 0), Some([255, 255, 255, 255]), "paper background");
         // A layout (paper space) renders too, through the same call.
         let layout = Job { kind: Kind::Png, drawing: job.drawing.clone(), space: Space::Paper("Layout1".into()), window: None, size: (200, 150), title: String::new() };
         assert_eq!(&render(&layout).expect("layout png")[..4], b"\x89PNG");

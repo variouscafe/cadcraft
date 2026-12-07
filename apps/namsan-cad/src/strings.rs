@@ -121,10 +121,15 @@ pub enum Key {
     AboutVersion,
     AboutBody,
     AboutTrademark,
+    LastProblemTitle,
+    LastProblemHint,
+    SetGlCompat,
+    SetGlCompatHint,
+    RestartToApply,
 }
 
 /// Every key, for tests and tools that walk the whole table.
-pub const ALL: [Key; 104] = [
+pub const ALL: [Key; 109] = [
     Key::AppName,
     Key::Tagline,
     Key::OpenFile,
@@ -229,6 +234,11 @@ pub const ALL: [Key; 104] = [
     Key::AboutVersion,
     Key::AboutBody,
     Key::AboutTrademark,
+    Key::LastProblemTitle,
+    Key::LastProblemHint,
+    Key::SetGlCompat,
+    Key::SetGlCompatHint,
+    Key::RestartToApply,
 ];
 
 /// The text of `key` in `lang`.
@@ -338,6 +348,11 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::AboutVersion => ("버전", "Version"),
         Key::AboutBody => ("Namsan CAD는 CADCraft(MIT 또는 Apache-2.0)를 바탕으로 만든 DWG·DXF 뷰어입니다. 수집하는 정보가 없고, 열어 본 도면은 기기 밖으로 나가지 않습니다.", "Namsan CAD is a DWG and DXF viewer built on CADCraft (MIT or Apache-2.0). It collects no information, and the drawings you open never leave your device."),
         Key::AboutTrademark => ("DWG는 Autodesk, Inc.의 상표입니다. Namsan CAD는 Autodesk와 관련이 없으며 보증을 받지 않았습니다.", "DWG is a trademark of Autodesk, Inc. Namsan CAD is not affiliated with or endorsed by Autodesk."),
+        Key::LastProblemTitle => ("지난번에 문제가 있었습니다", "There was a problem last time"),
+        Key::LastProblemHint => ("앱이 예기치 않게 종료되었습니다. 이 기기에만 기록되며 어디로도 전송되지 않습니다. 같은 도면에서 계속 문제가 생기면 다른 버전으로 저장해 열어 보세요.", "The app closed unexpectedly. The note stays on this device and is not sent anywhere. If the same drawing keeps causing it, try saving it in another version and opening that."),
+        Key::SetGlCompat => ("그래픽 호환 모드 (GL)", "Graphics compatibility (GL)"),
+        Key::SetGlCompatHint => ("화면이 깨지거나 검게 나올 때 켜세요. 다시 시작하면 적용됩니다", "Turn on if the screen is garbled or black. Applies after a restart"),
+        Key::RestartToApply => ("앱을 다시 시작하면 적용됩니다", "Restart the app to apply"),
     };
     match lang {
         Lang::Ko => ko,

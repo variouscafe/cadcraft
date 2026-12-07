@@ -24,6 +24,7 @@ pub enum Out {
     Language(LangChoice),
     Lineweights(bool),
     RotationLock(bool),
+    GlCompat(bool),
 }
 
 /// The menu. The share and drawing-information entries need an open drawing.
@@ -78,6 +79,12 @@ pub fn settings(ui: &mut Ui, s: &Settings, lang: Lang, height: f32) -> Option<Ou
         if let Some(v) = switch_row(ui, t(Key::SetRotation), t(Key::SetRotationHint), s.rotation_lock, "set_rot") {
             out = Some(Out::RotationLock(v));
         }
+        // Hidden: shown once the About page's version line was tapped seven times, or when on.
+        if (s.gl_compat || advanced_unlocked(ui))
+            && let Some(v) = switch_row(ui, t(Key::SetGlCompat), t(Key::SetGlCompatHint), s.gl_compat, "set_gl")
+        {
+            out = Some(Out::GlCompat(v));
+        }
         ui.add_space(8.0);
         if menu_row(ui, Icon::List, t(Key::SetLicenses), true, "set_licenses") {
             out = Some(Out::Licenses);
@@ -90,6 +97,25 @@ pub fn settings(ui: &mut Ui, s: &Settings, lang: Lang, height: f32) -> Option<Ou
     out
 }
 
+/// Taps of the About page's version line that unlock the hidden options.
+const UNLOCK_TAPS: u8 = 7;
+
+fn taps_id() -> egui::Id {
+    egui::Id::NULL.with("ns_advanced_taps")
+}
+
+fn count_version_tap(ui: &Ui) {
+    ui.data_mut(|d| {
+        let n: &mut u8 = d.get_temp_mut_or_default(taps_id());
+        *n = n.saturating_add(1);
+    });
+}
+
+/// Whether the version line was tapped enough (this run) to show the hidden options.
+fn advanced_unlocked(ui: &Ui) -> bool {
+    ui.data(|d| d.get_temp::<u8>(taps_id())).unwrap_or(0) >= UNLOCK_TAPS
+}
+
 /// The about page.
 pub fn about(ui: &mut Ui, lang: Lang, height: f32) -> Option<Out> {
     let p = Palette::get();
@@ -99,7 +125,10 @@ pub fn about(ui: &mut Ui, lang: Lang, height: f32) -> Option<Out> {
         ui.add_space(8.0);
         ui.label(RichText::new(t(Key::AppName)).font(FontId::proportional(28.0)).color(p.text).strong());
         ui.add_space(2.0);
-        ui.label(RichText::new(format!("{} {}", t(Key::AboutVersion), env!("CARGO_PKG_VERSION"))).font(FontId::proportional(14.0)).color(p.text_dim));
+        let version = ui.add(egui::Label::new(RichText::new(format!("{} {}", t(Key::AboutVersion), env!("CARGO_PKG_VERSION"))).font(FontId::proportional(14.0)).color(p.text_dim)).sense(egui::Sense::click()));
+        if version.clicked() {
+            count_version_tap(ui);
+        }
         ui.add_space(16.0);
         ui.add(egui::Label::new(RichText::new(t(Key::AboutBody)).font(FontId::proportional(tokens::BODY)).color(p.text)).wrap());
         ui.add_space(12.0);
@@ -129,6 +158,12 @@ pub fn apply(app: &CadApp, state: &mut UiState, out: Out, ctx: &egui::Context) {
         Out::Language(v) => state.change_settings(|s| s.language = v),
         Out::Lineweights(v) => state.change_settings(|s| s.lineweights = v),
         Out::RotationLock(v) => state.change_settings(|s| s.rotation_lock = v),
+        Out::GlCompat(v) => {
+            state.change_settings(|s| s.gl_compat = v);
+            // The user's choice replaces whatever a past failure recorded.
+            state.reset_gpu_record();
+            state.toast(Key::RestartToApply, now);
+        }
     }
 }
 

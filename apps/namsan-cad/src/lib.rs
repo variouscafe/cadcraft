@@ -8,9 +8,11 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod back;
+pub mod crash;
 pub mod docinfo;
 pub mod export;
 pub mod format;
+pub mod gpu;
 pub mod gesture;
 pub mod insets;
 pub mod library;
@@ -27,10 +29,13 @@ pub mod touch;
 pub mod ui;
 
 pub mod io_hooks;
+pub mod isolation;
 #[cfg(target_os = "android")]
 mod platform;
 #[cfg(target_os = "android")]
 mod shell;
+#[cfg(target_os = "android")]
+mod startup;
 
 /// The entry point android-activity's NativeActivity glue calls on the app's main thread.
 #[cfg(target_os = "android")]
@@ -38,13 +43,25 @@ mod shell;
 #[unsafe(no_mangle)]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("namsan"));
-    io_hooks::install();
-    // The DWG reader normally runs in a child process (isolation from hostile files), but an
-    // Android app cannot exec its own library; see DECISIONS.md (M3) for the trade-off.
-    cadcraft_io::dwg_worker::allow_in_process();
     platform::set_app(app.clone());
-    let options = eframe::NativeOptions { android_app: Some(app), renderer: eframe::Renderer::Wgpu, ..Default::default() };
-    if let Err(e) = eframe::run_native("Namsan CAD", options, Box::new(|cc| Ok(Box::new(shell::Shell::new(cc))))) {
-        log::error!("Namsan CAD failed to start: {e}");
+    let root = platform::data_dir();
+    // First, so a panic anywhere below is logged and leaves the "problem last time" note.
+    crash::install(root.clone());
+    io_hooks::install();
+    // The DWG reader runs in a child process when the system lets the app start it.
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    isolation::setup(&maps, "libnamsan_cad.so");
+    let settings = settings::Settings::load(&root.join("settings.json"));
+    let plan = startup::start_plan(&root, settings.gl_compat);
+    log::info!("graphics path: {plan:?}");
+    let options = startup::native_options(app, plan, &root);
+    let shell_root = root.clone();
+    if let Err(e) = eframe::run_native("Namsan CAD", options, Box::new(move |cc| Ok(Box::new(shell::Shell::new(cc, plan, shell_root))))) {
+        log::error!("Namsan CAD failed to start with the {plan:?} graphics path: {e}");
+        // The record says "trying", so the next start takes the next path down: start again now
+        // (a second event loop cannot be made in this process). Nothing is left after the last one.
+        if plan != gpu::Plan::NoWgpu {
+            platform::restart_app();
+        }
     }
 }

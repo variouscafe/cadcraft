@@ -47,6 +47,8 @@ android {
     }
 
     packaging {
-        jniLibs { useLegacyPackaging = false }
+        // Extracted to the native library folder: the DWG worker executable (libdwgworker.so) can
+        // only be started from there (Android refuses to execute files from the app's data folder).
+        jniLibs { useLegacyPackaging = true }
     }
 }

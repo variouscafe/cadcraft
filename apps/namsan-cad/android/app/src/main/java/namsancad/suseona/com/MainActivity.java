@@ -126,6 +126,41 @@ public class MainActivity extends NativeActivity {
         }, "namsan-exit").start();
     }
 
+    /**
+     * Starts the app again in a fresh process (the graphics path that just failed is replaced by
+     * the next one at start-up). The work is done by {@link RestartActivity} in its own process,
+     * because this process has to die for the new one to start.
+     */
+    public void restartApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch == null) {
+            exitApp();
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        Intent restart = new Intent(this, RestartActivity.class);
+        restart.putExtra(RestartActivity.EXTRA_LAUNCH, launch);
+        restart.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+        restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        runOnUiThread(() -> startActivity(restart));
+    }
+
+    /**
+     * The system destroys the activity (the developer option "Don't keep activities", or the
+     * activity being finished). winit never ends its event loop on destroy and cannot start a
+     * second one in the same process, so NativeActivity's own onDestroy would wait on the native
+     * thread forever (an ANR) and a later launch would hang on the splash screen. Ending the
+     * process here is what the system would do under memory pressure anyway; the next launch
+     * starts clean.
+     */
+    @Override
+    protected void onDestroy() {
+        if (!isChangingConfigurations()) {
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
+        super.onDestroy();
+    }
+
     /** Puts text on the clipboard (called from Rust through JNI, on any thread). */
     public void copyText(String text) {
         runOnUiThread(() -> {
