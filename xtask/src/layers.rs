@@ -49,6 +49,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("cadcraft", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
+    ("namsan-cad", Class::Exempt), // LOCAL(namsan): Android viewer app
     ("xtask", Class::Exempt),
 ];
 

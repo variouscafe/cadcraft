@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Namsan CAD</string>
+    <string name="picker_missing">이 기기에는 파일 선택기가 없습니다.</string>
+    <string name="copy_failed">파일을 읽지 못했습니다. 다시 선택해 주세요.</string>
+    <string name="share_failed">공유할 파일을 만들지 못했습니다.</string>
+</resources>

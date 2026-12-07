@@ -65,6 +65,7 @@ pub mod keys;
 pub mod layers;
 pub mod managers;
 pub mod menus;
+pub mod mobile; // LOCAL(namsan): thin frame bridge for the Namsan CAD mobile shell
 pub mod modal;
 pub mod opening;
 pub mod options;
