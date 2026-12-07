@@ -68,7 +68,7 @@ fn top_bar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
         actions::close_drawing(app, state);
     }
     if icon_button(ui, more, Icon::Menu, text(frame.lang, Key::More), "top_more") {
-        state.toast(Key::ComingSoon, ui.input(|i| i.time));
+        actions::open_more(state);
     }
     let title = app.session.docs.get(app.session.active).map(|d| d.title.clone()).filter(|t| !t.is_empty());
     let title = title.unwrap_or_else(|| text(frame.lang, Key::Untitled).to_owned());
@@ -104,7 +104,7 @@ pub(super) fn elide(ui: &Ui, s: &str, font: &FontId, width: f32) -> String {
 fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let r = ui.max_rect();
     let i = frame.insets;
-    let row = Rect::from_min_max(pos2(r.left() + i.left, r.top()), pos2(r.right() - i.right, r.top() + tokens::TOOLBAR));
+    let row = Rect::from_min_max(pos2(r.left() + i.left, r.top()), pos2(r.right() - i.right - state.side_reserved, r.top() + tokens::TOOLBAR));
     let w = row.width() / ITEMS.len() as f32;
     for (n, (icon, key)) in ITEMS.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(row.left() + w * n as f32, row.top()), vec2(w, tokens::TOOLBAR));
@@ -126,7 +126,8 @@ fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
                         log::warn!("zoom.extents failed: {e}");
                     }
                 }
-                _ => state.toast(Key::ComingSoon, ui.input(|i| i.time)),
+                Key::More => actions::open_more(state),
+                _ => {}
             }
         }
     }

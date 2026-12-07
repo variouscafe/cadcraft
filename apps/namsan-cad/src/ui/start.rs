@@ -6,7 +6,7 @@ use egui::{Align, FontId, Layout, Margin, Rect, ScrollArea, Ui, pos2, vec2};
 
 use super::tokens::{self, Palette};
 use super::sheet::Sheet;
-use super::widgets::big_button;
+use super::widgets::{big_button, icon_button};
 use super::{Frame, Screen, UiState};
 use crate::format;
 use crate::recent::Entry;
@@ -50,6 +50,12 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
                 });
             });
         });
+        // The menu (settings, about) is reachable before any drawing is open.
+        let screen = ui.ctx().content_rect();
+        let button = Rect::from_min_size(pos2(screen.right() - i.right - 4.0 - tokens::MIN_TOUCH, screen.top() + i.top + 4.0), vec2(tokens::MIN_TOUCH, tokens::MIN_TOUCH));
+        if icon_button(ui, button, Icon::Menu, text(frame.lang, Key::More), "start_more") {
+            state.open_sheet(Sheet::More);
+        }
     });
 }
 

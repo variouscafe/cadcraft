@@ -162,7 +162,7 @@ fn layer_row(ui: &mut Ui, row: &LayerRow, lang: Lang, n: usize) -> Option<bool> 
     let left = rect.left() + 34.0;
     let name = super::viewer::elide(ui, &row.name, &font, (right - left).max(20.0));
     ui.painter().text(pos2(left, mid), Align2::LEFT_CENTER, name, font, ink);
-    paint_switch(ui, switch, row.on);
+    super::widgets::paint_switch(ui, switch, row.on);
     cadcraft_ui_egui::icons::describe_control(ui, &resp, &row.name, Some(row.on), false);
     resp.clicked().then_some(!row.on)
 }
@@ -176,16 +176,6 @@ fn chip(ui: &Ui, label: &str, at: egui::Pos2) -> Rect {
     ui.painter().rect_stroke(rect, 11.0, Stroke::new(1.0, p.bar_border), egui::StrokeKind::Inside);
     ui.painter().galley(pos2(rect.left() + 7.0, rect.center().y - galley.size().y * 0.5), galley, p.text);
     rect
-}
-
-/// The on/off switch (drawn; the whole row is the touch target).
-fn paint_switch(ui: &Ui, rect: Rect, on: bool) {
-    let p = Palette::get();
-    let (track, knob) = if on { (super::widgets::darken(p.accent, 0.75), Color32::WHITE) } else { (p.card_hover, p.text_dim) };
-    ui.painter().rect_filled(rect, 16.0, track);
-    ui.painter().rect_stroke(rect, 16.0, Stroke::new(1.0, if on { track } else { p.text_dim }), egui::StrokeKind::Inside);
-    let x = if on { rect.right() - 16.0 } else { rect.left() + 16.0 };
-    ui.painter().circle_filled(pos2(x, rect.center().y), 11.0, knob);
 }
 
 #[cfg(test)]

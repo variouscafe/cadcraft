@@ -8,6 +8,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod back;
+pub mod docinfo;
+pub mod export;
 pub mod format;
 pub mod gesture;
 pub mod insets;
@@ -17,8 +19,10 @@ pub mod motion;
 pub mod open_error;
 pub mod recent;
 pub mod select;
+pub mod settings;
 pub mod store;
 pub mod strings;
+pub mod strings_fmt;
 pub mod touch;
 pub mod ui;
 

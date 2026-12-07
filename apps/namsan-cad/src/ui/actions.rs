@@ -16,6 +16,7 @@ pub fn toggle_layers(app: &mut CadApp, state: &mut UiState, now: f64) {
         return state.close_sheet(now);
     }
     end_measure(state);
+    drop_info(app, state);
     state.open_sheet(Sheet::Layers(layers::load(app)));
 }
 
@@ -24,7 +25,21 @@ pub fn toggle_layouts(app: &mut CadApp, state: &mut UiState, now: f64) {
         return state.close_sheet(now);
     }
     end_measure(state);
+    drop_info(app, state);
     state.open_sheet(Sheet::Layouts(layouts::load(app)));
+}
+
+/// Another sheet is about to replace the info sheet: the selection goes with it.
+fn drop_info(app: &mut CadApp, state: &UiState) {
+    if state.sheet.as_ref().is_some_and(Sheet::is_info) {
+        select::clear(app);
+    }
+}
+
+/// Open the More menu (measuring ends: the menu is modal).
+pub fn open_more(state: &mut UiState) {
+    end_measure(state);
+    state.open_sheet(Sheet::More);
 }
 
 /// Start measuring (or stop, when already measuring). Measuring and selecting do not mix.
@@ -80,8 +95,8 @@ pub fn taps(app: &mut CadApp, state: &mut UiState, rect: Rect, taps: &[Pos2], do
             }
             continue;
         }
-        // A tap outside a list sheet puts it away; it does not also select.
-        if state.sheet_open() && matches!(state.sheet, Some(Sheet::Layers(_) | Sheet::Layouts(_))) {
+        // A tap outside a panel sheet puts it away; it does not also select.
+        if state.sheet_open() && state.sheet.as_ref().is_some_and(|s| !s.is_info()) {
             state.close_sheet(now);
             continue;
         }

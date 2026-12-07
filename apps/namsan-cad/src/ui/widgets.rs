@@ -88,3 +88,88 @@ pub fn text_button(ui: &mut Ui, label: &str, style: ButtonStyle, id: &str) -> bo
     icons::describe_control(ui, &resp, label, None, false);
     resp.clicked()
 }
+
+/// The on/off switch (drawn; the whole row is the touch target).
+pub fn paint_switch(ui: &Ui, rect: Rect, on: bool) {
+    use egui::{Color32, Stroke};
+    let p = Palette::get();
+    let (track, knob) = if on { (darken(p.accent, 0.75), Color32::WHITE) } else { (p.card_hover, p.text_dim) };
+    ui.painter().rect_filled(rect, 16.0, track);
+    ui.painter().rect_stroke(rect, 16.0, Stroke::new(1.0, if on { track } else { p.text_dim }), egui::StrokeKind::Inside);
+    let x = if on { rect.right() - 16.0 } else { rect.left() + 16.0 };
+    ui.painter().circle_filled(pos2(x, rect.center().y), 11.0, knob);
+}
+
+/// A menu row (56dp): icon, label, and an optional chevron; returns whether it was tapped.
+pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, chevron: bool, id: &str) -> bool {
+    let p = Palette::get();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, tokens::RADIUS, p.card_hover);
+    }
+    let mid = rect.center().y;
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, mid), vec2(tokens::ICON, tokens::ICON)), icon, false);
+    ui.painter().text(pos2(rect.left() + 56.0, mid), Align2::LEFT_CENTER, label, FontId::proportional(tokens::BODY), p.text);
+    if chevron {
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, mid), vec2(tokens::ICON, tokens::ICON)), Icon::ChevronRight, false);
+    }
+    icons::describe_control(ui, &resp, label, None, false);
+    resp.clicked()
+}
+
+/// A row of exclusive choices (48dp high); returns the value tapped when it is not the current one.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, id: &str, options: &[(T, &str)], current: T) -> Option<T> {
+    let p = Palette::get();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::MIN_TOUCH), Sense::hover());
+    let w = rect.width() / options.len().max(1) as f32;
+    let mut chosen = None;
+    for (n, (value, label)) in options.iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(rect.left() + w * n as f32, rect.top()), vec2(w, rect.height()));
+        let resp = ui.interact(cell, ui.scope_id().with((id, n)), Sense::click());
+        let on = *value == current;
+        let fill = match (on, resp.is_pointer_button_down_on()) {
+            (true, _) => darken(p.accent, 0.75),
+            (false, true) => p.card_hover,
+            (false, false) => p.card,
+        };
+        let r = tokens::RADIUS;
+        let round = egui::CornerRadius {
+            nw: if n == 0 { r } else { 0 },
+            sw: if n == 0 { r } else { 0 },
+            ne: if n + 1 == options.len() { r } else { 0 },
+            se: if n + 1 == options.len() { r } else { 0 },
+        };
+        ui.painter().rect_filled(cell, round, fill);
+        ui.painter().rect_stroke(cell, round, egui::Stroke::new(1.0, p.bar_border), egui::StrokeKind::Inside);
+        let ink = if on { p.on_accent } else { p.text };
+        ui.painter().text(cell.center(), Align2::CENTER_CENTER, *label, FontId::proportional(14.0), ink);
+        icons::describe_control(ui, &resp, label, Some(on), false);
+        if resp.clicked() && !on {
+            chosen = Some(*value);
+        }
+    }
+    chosen
+}
+
+/// A labelled switch with a hint line under the label; returns the new state when tapped.
+pub fn switch_row(ui: &mut Ui, label: &str, hint: &str, on: bool, id: &str) -> Option<bool> {
+    let p = Palette::get();
+    let width = ui.available_width();
+    let text_w = width - 52.0 - 24.0;
+    let title = ui.painter().layout(label.to_owned(), FontId::proportional(tokens::BODY), p.text, text_w);
+    let sub = ui.painter().layout(hint.to_owned(), FontId::proportional(13.0), p.text_dim, text_w);
+    let height = (title.size().y + sub.size().y + 20.0).max(64.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, tokens::RADIUS, p.card_hover);
+    }
+    let top = rect.center().y - (title.size().y + sub.size().y + 2.0) * 0.5;
+    let sub_y = top + title.size().y + 2.0;
+    ui.painter().galley(pos2(rect.left() + 4.0, top), title, p.text);
+    ui.painter().galley(pos2(rect.left() + 4.0, sub_y), sub, p.text_dim);
+    paint_switch(ui, Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(52.0, 32.0)), on);
+    icons::describe_control(ui, &resp, label, Some(on), false);
+    resp.clicked().then_some(!on)
+}

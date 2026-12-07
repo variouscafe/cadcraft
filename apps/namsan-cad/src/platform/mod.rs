@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::insets;
 
-pub use bridge::{copy_text, data_dir, exit_app, pick_file, set_app};
+pub use bridge::{copy_text, data_dir, exit_app, pick_file, set_app, set_rotation_lock, set_theme_mode, share_file};
 
 static KOREAN: AtomicBool = AtomicBool::new(false);
 static NIGHT: AtomicBool = AtomicBool::new(true);

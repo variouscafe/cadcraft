@@ -88,10 +88,43 @@ pub enum Key {
     SnapMid,
     SnapCen,
     SnapInt,
+    ShareImage,
+    SharePdf,
+    DrawingInfo,
+    Settings,
+    About,
+    Preparing,
+    ShareFailed,
+    ShareTitleImage,
+    ShareTitlePdf,
+    DocName,
+    DocFormat,
+    DocUnits,
+    DocUnitsNone,
+    DocExtents,
+    DocObjects,
+    DocLayers,
+    DocLayouts,
+    SetTheme,
+    ThemeSystem,
+    ThemeLight,
+    ThemeDark,
+    SetLanguage,
+    LangSystem,
+    LangKo,
+    LangEn,
+    SetLineweights,
+    SetLineweightsHint,
+    SetRotation,
+    SetRotationHint,
+    SetLicenses,
+    AboutVersion,
+    AboutBody,
+    AboutTrademark,
 }
 
 /// Every key, for tests and tools that walk the whole table.
-pub const ALL: [Key; 71] = [
+pub const ALL: [Key; 104] = [
     Key::AppName,
     Key::Tagline,
     Key::OpenFile,
@@ -163,6 +196,39 @@ pub const ALL: [Key; 71] = [
     Key::SnapMid,
     Key::SnapCen,
     Key::SnapInt,
+    Key::ShareImage,
+    Key::SharePdf,
+    Key::DrawingInfo,
+    Key::Settings,
+    Key::About,
+    Key::Preparing,
+    Key::ShareFailed,
+    Key::ShareTitleImage,
+    Key::ShareTitlePdf,
+    Key::DocName,
+    Key::DocFormat,
+    Key::DocUnits,
+    Key::DocUnitsNone,
+    Key::DocExtents,
+    Key::DocObjects,
+    Key::DocLayers,
+    Key::DocLayouts,
+    Key::SetTheme,
+    Key::ThemeSystem,
+    Key::ThemeLight,
+    Key::ThemeDark,
+    Key::SetLanguage,
+    Key::LangSystem,
+    Key::LangKo,
+    Key::LangEn,
+    Key::SetLineweights,
+    Key::SetLineweightsHint,
+    Key::SetRotation,
+    Key::SetRotationHint,
+    Key::SetLicenses,
+    Key::AboutVersion,
+    Key::AboutBody,
+    Key::AboutTrademark,
 ];
 
 /// The text of `key` in `lang`.
@@ -239,6 +305,39 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::SnapMid => ("중간점", "Midpoint"),
         Key::SnapCen => ("중심", "Center"),
         Key::SnapInt => ("교차점", "Intersection"),
+        Key::ShareImage => ("이미지로 공유", "Share as image"),
+        Key::SharePdf => ("PDF로 공유", "Share as PDF"),
+        Key::DrawingInfo => ("도면 정보", "Drawing information"),
+        Key::Settings => ("설정", "Settings"),
+        Key::About => ("앱 정보", "About"),
+        Key::Preparing => ("준비하는 중…", "Preparing…"),
+        Key::ShareFailed => ("공유할 파일을 만들지 못했습니다", "Couldn't create the file to share"),
+        Key::ShareTitleImage => ("도면 이미지 공유", "Share drawing image"),
+        Key::ShareTitlePdf => ("도면 PDF 공유", "Share drawing PDF"),
+        Key::DocName => ("이름", "Name"),
+        Key::DocFormat => ("형식", "Format"),
+        Key::DocUnits => ("단위", "Units"),
+        Key::DocUnitsNone => ("지정 안 됨", "Unspecified"),
+        Key::DocExtents => ("범위", "Extents"),
+        Key::DocObjects => ("개체 수", "Objects"),
+        Key::DocLayers => ("레이어 수", "Layers"),
+        Key::DocLayouts => ("배치 수", "Layouts"),
+        Key::SetTheme => ("화면 모드", "Appearance"),
+        Key::ThemeSystem => ("시스템 설정", "System"),
+        Key::ThemeLight => ("밝게", "Light"),
+        Key::ThemeDark => ("어둡게", "Dark"),
+        Key::SetLanguage => ("언어", "Language"),
+        Key::LangSystem => ("시스템 설정", "System"),
+        Key::LangKo => ("한국어", "한국어"),
+        Key::LangEn => ("English", "English"),
+        Key::SetLineweights => ("선가중치 표시", "Show lineweights"),
+        Key::SetLineweightsHint => ("끄면 모든 선을 가는 선으로 그려 작은 화면에서 더 또렷합니다", "Off draws every line thin, which stays clearer on a small screen"),
+        Key::SetRotation => ("화면 회전 잠금", "Lock screen rotation"),
+        Key::SetRotationHint => ("지금 방향으로 고정합니다", "Keeps the current orientation"),
+        Key::SetLicenses => ("오픈소스 라이선스", "Open-source licenses"),
+        Key::AboutVersion => ("버전", "Version"),
+        Key::AboutBody => ("Namsan CAD는 CADCraft(MIT 또는 Apache-2.0)를 바탕으로 만든 DWG·DXF 뷰어입니다. 수집하는 정보가 없고, 열어 본 도면은 기기 밖으로 나가지 않습니다.", "Namsan CAD is a DWG and DXF viewer built on CADCraft (MIT or Apache-2.0). It collects no information, and the drawings you open never leave your device."),
+        Key::AboutTrademark => ("DWG는 Autodesk, Inc.의 상표입니다. Namsan CAD는 Autodesk와 관련이 없으며 보증을 받지 않았습니다.", "DWG is a trademark of Autodesk, Inc. Namsan CAD is not affiliated with or endorsed by Autodesk."),
     };
     match lang {
         Lang::Ko => ko,
@@ -246,75 +345,7 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
     }
 }
 
-/// The label of an engine snap name (`SnapHit::name`).
-pub fn snap_label(lang: Lang, name: &str) -> &'static str {
-    let key = match name {
-        "Endpoint" => Key::SnapEnd,
-        "Midpoint" => Key::SnapMid,
-        "Center" => Key::SnapCen,
-        "Intersection" => Key::SnapInt,
-        _ => return "",
-    };
-    text(lang, key)
-}
-
-/// "12 layers, 10 on".
-pub fn layer_count(lang: Lang, total: usize, on: usize) -> String {
-    match lang {
-        Lang::Ko => format!("레이어 {total}개 · {on}개 켜짐"),
-        Lang::En => format!("{total} layers · {on} on"),
-    }
-}
-
-/// "3 objects selected".
-pub fn objects_selected(lang: Lang, n: usize) -> String {
-    match lang {
-        Lang::Ko => format!("개체 {n}개 선택됨"),
-        Lang::En => format!("{n} objects selected"),
-    }
-}
-
-/// The engine's object type name (`EntityKind::type_name`, English) in `lang`.
-pub fn type_label(lang: Lang, name: &str) -> String {
-    if lang == Lang::En {
-        return name.to_owned();
-    }
-    let ko = match name {
-        "Line" => "선",
-        "Point" => "점",
-        "Circle" => "원",
-        "Arc" => "호",
-        "Ellipse" => "타원",
-        "Polyline" => "폴리선",
-        "3D Polyline" => "3D 폴리선",
-        "Spline" => "스플라인",
-        "Helix" => "나선",
-        "Ray" => "반직선",
-        "Xline" => "구성선",
-        "Text" => "문자",
-        "MText" => "여러 줄 문자",
-        "Attribute Definition" => "속성 정의",
-        "Block Reference" => "블록 참조",
-        "Dimension" => "치수",
-        "MLine" => "다중선",
-        "Leader" => "지시선",
-        "Multileader" => "다중 지시선",
-        "Hatch" => "해치",
-        "2D Solid" => "2D 솔리드",
-        "Trace" => "트레이스",
-        "3D Face" => "3D 면",
-        "Polyface Mesh" => "폴리페이스 메쉬",
-        "Region" => "영역",
-        "Viewport" => "뷰포트",
-        "Raster Image" => "래스터 이미지",
-        "Wipeout" => "와이프아웃",
-        "Table" => "표",
-        "Tolerance" => "공차",
-        "Proxy" => "프록시 개체",
-        other => return other.to_owned(),
-    };
-    ko.to_owned()
-}
+pub use crate::strings_fmt::{layer_count, objects_selected, snap_label, type_label};
 
 #[cfg(test)]
 mod tests {
@@ -333,15 +364,6 @@ mod tests {
         for (i, a) in ALL.iter().enumerate() {
             assert!(ALL.iter().skip(i + 1).all(|b| a != b), "{a:?} listed twice");
         }
-    }
-
-    #[test]
-    fn type_labels_translate_and_fall_back() {
-        assert_eq!(type_label(Lang::Ko, "Circle"), "원");
-        assert_eq!(type_label(Lang::En, "Circle"), "Circle");
-        assert_eq!(type_label(Lang::Ko, "Something New"), "Something New");
-        assert!(layer_count(Lang::Ko, 12, 10).contains("12"));
-        assert!(objects_selected(Lang::En, 3).contains('3'));
     }
 
     #[test]

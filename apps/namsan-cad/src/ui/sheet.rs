@@ -2,14 +2,15 @@
 //! inset-aware, that slides in and out. Modal sheets (errors, recent-item actions) dim the screen
 //! and close on a backdrop tap. The panel sheets (layers, layouts) have a drag handle with two
 //! heights, half and full, and leave the canvas outside them live. The info sheet is a short
-//! panel over the live canvas.
+//! panel over the live canvas. In landscape the layer, layout and info sheets (and the settings
+//! pages) become a side panel on the right instead.
 
 use cadcraft_ui_egui::CadApp;
 use egui::{Align2, Color32, FontId, Order, Rect, RichText, Sense, Ui, vec2};
 
 use super::tokens::{self, Palette};
 use super::widgets::{ButtonStyle, text_button};
-use super::{Frame, UiState, info, layers, layouts};
+use super::{Frame, Screen, UiState, info, layers, layouts, license, more};
 use crate::open_error::Problem;
 use crate::strings::{Key, Lang, text};
 
@@ -21,6 +22,8 @@ const SLIDE_SECS: f64 = 0.2;
 const HALF: f32 = 0.55;
 /// Height of the drag handle's touch area.
 const HANDLE: f32 = 28.0;
+/// Width of the landscape side panel.
+const SIDE_WIDTH: f32 = 360.0;
 
 pub enum Sheet {
     /// A drawing could not be opened.
@@ -31,17 +34,34 @@ pub enum Sheet {
     Layouts(layouts::State),
     /// The selected object's information.
     Info,
+    /// The More menu.
+    More,
+    /// Format, units, extents, counts of the open drawing.
+    DrawingInfo,
+    Settings,
+    About,
+    Licenses(license::State),
 }
 
 impl Sheet {
     /// Modal sheets dim the screen and own every touch.
     pub fn modal(&self) -> bool {
-        matches!(self, Self::OpenError { .. } | Self::RecentActions { .. })
+        matches!(self, Self::OpenError { .. } | Self::RecentActions { .. } | Self::More)
     }
 
     /// Panel sheets have two heights and a list.
     fn panel(&self) -> bool {
-        matches!(self, Self::Layers(_) | Self::Layouts(_))
+        matches!(self, Self::Layers(_) | Self::Layouts(_) | Self::DrawingInfo | Self::Settings | Self::About | Self::Licenses(_))
+    }
+
+    /// Pages with a lot of content open at full height.
+    fn starts_full(&self) -> bool {
+        matches!(self, Self::Settings | Self::Licenses(_))
+    }
+
+    /// Whether this sheet is the info sheet.
+    pub fn is_info(&self) -> bool {
+        matches!(self, Self::Info)
     }
 }
 
@@ -65,6 +85,7 @@ enum Choice {
     DeleteRecent(String),
     Layer(layers::Action),
     Layout(String),
+    More(more::Out),
 }
 
 impl UiState {
@@ -100,6 +121,7 @@ fn ease(t: f64) -> f32 {
 pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     let Some(mut sheet) = state.sheet.take() else {
         state.sheet_rect = None;
+        state.side_reserved = 0.0;
         return;
     };
     let ctx = ui.ctx().clone();
@@ -113,7 +135,7 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     }
     let kind = std::mem::discriminant(&sheet);
     if view.kind != Some(kind) {
-        *view = SheetView { kind: Some(kind), opened: now, ..SheetView::default() };
+        *view = SheetView { kind: Some(kind), opened: now, full: sheet.starts_full(), ..SheetView::default() };
     }
     // 0 = in place, 1 = fully below the screen.
     let slide = match view.closing {
@@ -122,13 +144,19 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     };
     if view.closing.is_some_and(|at| now - at >= SLIDE_SECS) {
         state.sheet_rect = None;
+        state.side_reserved = 0.0;
         state.sheet_view = SheetView::default();
+        // Putting the info sheet away also puts the selection away.
+        if sheet.is_info() {
+            crate::select::clear(app);
+        }
         return;
     }
     if slide > 0.0 && slide < 1.0 || view.drag != 0.0 {
         ctx.request_repaint();
     }
     let live = view.closing.is_none();
+    let settings = state.settings;
     // Backdrop of modal sheets: swallows every tap outside the sheet and closes it.
     let mut backdrop_tapped = false;
     if sheet.modal() {
@@ -138,40 +166,51 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
             backdrop_tapped = live && resp.clicked();
         });
     }
-    let width = screen.width().min(MAX_WIDTH);
+    let side = state.screen == Screen::Viewer && screen.width() > screen.height() && (sheet.panel() || sheet.is_info());
+    let width = if side { SIDE_WIDTH } else { screen.width().min(MAX_WIDTH) };
     // The on-screen keyboard (it includes the navigation bar) lifts the sheet.
     let lift = (frame.insets.ime - frame.insets.bottom).max(0.0);
     let full_h = screen.height() - frame.insets.top - 12.0 - lift;
     let target = if view.full { full_h } else { (screen.height() * HALF).min(full_h) };
     let panel_h = ctx.animate_value_with_time(ui.scope_id().with("ns_sheet_h"), target, 0.18);
+    // The side panel fills the canvas column between the bars, and has no drag handle.
+    let side_top = frame.insets.top + tokens::TOP_BAR;
+    let side_h = (screen.height() - side_top - lift).max(120.0);
     // The info sheet floats above the toolbar, so Layers, Layouts and Measure stay reachable.
-    let float = matches!(sheet, Sheet::Info);
+    let float = sheet.is_info();
     let rest = if float { frame.insets.bottom + tokens::TOOLBAR + 8.0 } else { 0.0 };
-    let offset = slide * (view.height + rest + 24.0) + view.drag.max(0.0) - lift - rest;
+    let (anchor, offset) = if side {
+        (Align2::RIGHT_TOP, vec2(slide * (SIDE_WIDTH + 24.0) - frame.insets.right, side_top))
+    } else {
+        (Align2::CENTER_BOTTOM, vec2(0.0, slide * (view.height + rest + 24.0) + view.drag.max(0.0) - lift - rest))
+    };
     let mut choice = Choice::None;
     let mut drag_done = None;
-    let out = egui::Area::new(ui.scope_id().with("ns_sheet")).order(Order::Tooltip).anchor(Align2::CENTER_BOTTOM, vec2(0.0, offset)).show(&ctx, |ui| {
-        let below = if float { 0.0 } else { frame.insets.bottom };
-        let margin = egui::Margin { left: tokens::GUTTER as i8, right: tokens::GUTTER as i8, top: 0, bottom: (below + tokens::GUTTER) as i8 };
-        let round = if float { 20 } else { 0 };
-        egui::Frame::NONE
-            .fill(p.screen)
-            .stroke(egui::Stroke::new(1.0, p.bar_border))
-            .corner_radius(egui::CornerRadius { nw: 20, ne: 20, sw: round, se: round })
-            .inner_margin(margin)
-            .show(ui, |ui| {
-                ui.set_width(width - 2.0 * tokens::GUTTER);
-                if sheet.panel() {
-                    ui.set_height(panel_h - frame.insets.bottom - tokens::GUTTER);
-                }
-                ui.add_enabled_ui(live, |ui| {
+    let out = egui::Area::new(ui.scope_id().with("ns_sheet")).order(Order::Tooltip).anchor(anchor, offset).show(&ctx, |ui| {
+        let below = if float && !side { 0.0 } else { frame.insets.bottom };
+        let margin = egui::Margin { left: tokens::GUTTER as i8, right: tokens::GUTTER as i8, top: if side { 8 } else { 0 }, bottom: (below + tokens::GUTTER) as i8 };
+        let round = if float || side { 20 } else { 0 };
+        let corners = if side { egui::CornerRadius { nw: 20, ne: 0, sw: 20, se: 0 } } else { egui::CornerRadius { nw: 20, ne: 20, sw: round, se: round } };
+        egui::Frame::NONE.fill(p.screen).stroke(egui::Stroke::new(1.0, p.bar_border)).corner_radius(corners).inner_margin(margin).show(ui, |ui| {
+            ui.set_width(width - 2.0 * tokens::GUTTER);
+            let height = if side { side_h } else { panel_h };
+            if side {
+                ui.set_height(side_h - 8.0 - tokens::GUTTER - frame.insets.bottom);
+            } else if sheet.panel() {
+                ui.set_height(panel_h - frame.insets.bottom - tokens::GUTTER);
+            }
+            ui.add_enabled_ui(live, |ui| {
+                if !side {
                     drag_done = handle(ui, view, frame.lang);
-                    choice = body(app, ui, &mut sheet, frame, panel_h);
-                });
+                }
+                choice = body(app, ui, &mut sheet, frame, height, &settings);
             });
+        });
     });
     view.height = out.response.rect.height();
     state.sheet_rect = Some(out.response.rect);
+    // The toolbar makes room for the side panel instead of sitting under it.
+    state.side_reserved = if side { SIDE_WIDTH * (1.0 - slide) } else { 0.0 };
     state.sheet = Some(sheet);
     match drag_done {
         Some(Settle::Close) => state.close_sheet(now),
@@ -179,10 +218,11 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
         Some(Settle::Half) => state.sheet_view.full = false,
         None => {}
     }
-    apply(app, state, choice, backdrop_tapped, now);
+    apply(app, state, choice, backdrop_tapped, &ctx);
 }
 
-fn apply(app: &mut CadApp, state: &mut UiState, choice: Choice, backdrop_tapped: bool, now: f64) {
+fn apply(app: &mut CadApp, state: &mut UiState, choice: Choice, backdrop_tapped: bool, ctx: &egui::Context) {
+    let now = ctx.input(|i| i.time);
     match choice {
         Choice::None if backdrop_tapped => state.close_sheet(now),
         Choice::None => {}
@@ -200,6 +240,7 @@ fn apply(app: &mut CadApp, state: &mut UiState, choice: Choice, backdrop_tapped:
                 layers::apply(app, st, a);
             }
         }
+        Choice::More(out) => more::apply(app, state, out, ctx),
         Choice::Layout(name) => {
             if layouts::switch(app, &name) {
                 state.view_moved = false;
@@ -251,7 +292,7 @@ fn title(ui: &mut Ui, label: &str, lang: Lang) -> bool {
     super::widgets::icon_button(ui, x, cadcraft_ui_egui::icons::Icon::Close, text(lang, Key::Close), "sheet_x")
 }
 
-fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h: f32) -> Choice {
+fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h: f32, settings: &crate::settings::Settings) -> Choice {
     let p = Palette::get();
     let lang = frame.lang;
     match sheet {
@@ -312,7 +353,46 @@ fn body(app: &mut CadApp, ui: &mut Ui, sheet: &mut Sheet, frame: Frame, panel_h:
             if title(ui, &model.title, lang) {
                 return Choice::Close;
             }
-            info::body(ui, &model, lang);
+            info::body(ui, &model, lang, (panel_h - 80.0).max(120.0));
+        }
+        Sheet::More => {
+            if title(ui, text(lang, Key::More), lang) {
+                return Choice::Close;
+            }
+            let drawing = !app.session.docs.is_empty();
+            if let Some(out) = more::menu(ui, lang, drawing) {
+                return Choice::More(out);
+            }
+        }
+        Sheet::DrawingInfo => {
+            if title(ui, text(lang, Key::DrawingInfo), lang) {
+                return Choice::Close;
+            }
+            let name = app.session.docs.get(app.session.active).map(|d| d.title.clone()).unwrap_or_default();
+            let rows = app.session.doc().map(|d| crate::docinfo::rows(d, &name, lang)).unwrap_or_default();
+            info::body(ui, &info::Model { title: name, rows, swatch: None }, lang, (panel_h - 80.0).max(120.0));
+        }
+        Sheet::Settings => {
+            if title(ui, text(lang, Key::Settings), lang) {
+                return Choice::Close;
+            }
+            if let Some(out) = more::settings(ui, settings, lang, panel_h) {
+                return Choice::More(out);
+            }
+        }
+        Sheet::About => {
+            if title(ui, text(lang, Key::About), lang) {
+                return Choice::Close;
+            }
+            if let Some(out) = more::about(ui, lang, panel_h) {
+                return Choice::More(out);
+            }
+        }
+        Sheet::Licenses(st) => {
+            if title(ui, text(lang, Key::SetLicenses), lang) {
+                return Choice::Close;
+            }
+            license::body(ui, st, panel_h);
         }
     }
     Choice::None

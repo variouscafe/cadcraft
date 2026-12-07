@@ -52,6 +52,9 @@ public class MainActivity extends NativeActivity {
 
     private static final int REQ_PICK = 4001;
 
+    /** The app's own theme choice: 0 system, 1 light, 2 dark (the Rust side sets it from the settings). */
+    private int themeMode = 0;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -130,6 +133,50 @@ public class MainActivity extends NativeActivity {
                     (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Namsan CAD", text));
+            }
+        });
+    }
+
+    /** Sets how the app is themed (0 system, 1 light, 2 dark) so the system-bar icons match it. */
+    public void setThemeMode(int mode) {
+        runOnUiThread(() -> {
+            themeMode = mode;
+            applyBarAppearance();
+        });
+    }
+
+    /** Locks the screen to its current orientation, or lets it rotate again. */
+    public void setRotationLock(boolean lock) {
+        runOnUiThread(() -> setRequestedOrientation(lock
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED));
+    }
+
+    /**
+     * Opens the share sheet for a file Rust exported under filesDir/share (PNG or PDF). The
+     * receiver gets read access to that one file through {@link ShareProvider}.
+     */
+    public void shareFile(String path, String mime, String title) {
+        runOnUiThread(() -> {
+            File dir = new File(getFilesDir(), "share");
+            File f = new File(path);
+            try {
+                if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator) || !f.isFile()) {
+                    return;
+                }
+            } catch (java.io.IOException e) {
+                return;
+            }
+            Uri uri = new Uri.Builder().scheme("content").authority(ShareProvider.AUTHORITY).appendPath(f.getName()).build();
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri(f.getName(), uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(send, title));
+            } catch (RuntimeException e) {
+                Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -293,11 +340,12 @@ public class MainActivity extends NativeActivity {
         nativeLocale("ko".equals(lang));
     }
 
-    /** Dark icons on a light theme, light icons on a dark one (the app follows the system). */
+    /** Dark icons on a light theme, light icons on a dark one (the app's own choice, else the system's). */
     private void applyBarAppearance() {
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+        boolean systemNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        nativeNight(night);
+        nativeNight(systemNight);
+        boolean night = themeMode == 2 || (themeMode == 0 && systemNight);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {

@@ -125,10 +125,10 @@ pub fn plain_mtext(s: &str) -> String {
 }
 
 /// Draw the rows (the header is the sheet's).
-pub fn body(ui: &mut Ui, m: &Model, lang: Lang) {
+/// `max_h` is the tallest the list may get before it scrolls.
+pub fn body(ui: &mut Ui, m: &Model, lang: Lang, max_h: f32) {
     let p = Palette::get();
-    let _ = lang;
-    egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(ui.ctx().content_rect().height() * 0.42).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(max_h).show(ui, |ui| {
         egui::Grid::new(ui.scope_id().with("info_grid")).num_columns(2).min_col_width(112.0).spacing(vec2(12.0, 10.0)).show(ui, |ui| {
             for (label, value) in &m.rows {
                 ui.label(RichText::new(label).font(FontId::proportional(14.0)).color(p.text_dim));

@@ -6,8 +6,17 @@
     <application
         android:allowBackup="true"
         android:hasCode="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.NamsanCad">
+
+        <!-- Hands exported PNG/PDF files to the share-sheet target; see ShareProvider. -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="namsancad.suseona.com.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <activity
             android:name=".MainActivity"

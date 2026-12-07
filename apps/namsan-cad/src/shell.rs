@@ -7,7 +7,7 @@ use cadcraft_ui_egui::{CadApp, Services, mobile};
 
 use crate::insets::Insets;
 use crate::platform;
-use crate::strings::Lang;
+use crate::strings::{Key, Lang, text};
 use crate::touch::TouchLayer;
 use crate::ui::{self, UiState};
 
@@ -43,18 +43,31 @@ impl Shell {
         Self { app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default(), last_back: None }
     }
 
-    /// Follow the system appearance (the Java side reports it).
+    /// The chosen appearance, or the system's (the Java side reports it; `ThemePref::System`
+    /// would need winit to report the theme, which NativeActivity does not).
     fn sync_theme(&mut self) {
-        // The system appearance until M5 adds the explicit setting (ThemePref::System would
-        // need winit to report the theme, which NativeActivity does not).
-        self.app.ui.theme = if platform::system_is_dark() { ThemePref::Dark } else { ThemePref::Light };
+        let dark = self.state.settings.dark(platform::system_is_dark());
+        self.app.ui.theme = if dark { ThemePref::Dark } else { ThemePref::Light };
     }
 
-    /// Follow the system language (the Java side reports it; an explicit setting comes in M5).
+    /// The chosen language, or the system's (the Java side reports it).
     fn sync_language(&mut self) {
-        let want = if platform::system_is_korean() { "ko" } else { "en" };
+        let want = self.state.settings.language_code(platform::system_is_korean());
         if self.app.system_languages.first().map(String::as_str) != Some(want) {
             self.app.system_languages = vec![want.to_owned()];
+        }
+    }
+}
+
+impl Shell {
+    /// Pass a changed setting on: lineweights to the engine, theme mode and rotation lock to the
+    /// activity (the status-bar icons must match the app's theme, not only the system's).
+    fn apply_settings(&mut self) {
+        let s = self.state.settings;
+        self.app.session.settings.lwdisplay = s.lineweights;
+        if std::mem::take(&mut self.state.settings_changed) {
+            platform::set_theme_mode(s.theme.java_mode());
+            platform::set_rotation_lock(s.rotation_lock);
         }
     }
 }
@@ -74,6 +87,7 @@ impl eframe::App for Shell {
         }
         self.sync_language();
         self.sync_theme();
+        self.apply_settings();
         self.app.logic(ctx);
     }
 
@@ -121,6 +135,11 @@ impl eframe::App for Shell {
         }
         if let Some(t) = state.copy_request.take() {
             platform::copy_text(&t);
+        }
+        if let Some(ready) = state.share_request.take() {
+            let lang = Lang::from_code(app.language());
+            let title = text(lang, if ready.kind == crate::export::Kind::Png { Key::ShareTitleImage } else { Key::ShareTitlePdf });
+            platform::share_file(&ready.path, ready.kind.mime(), title);
         }
         let was_moved = state.view_moved;
         mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));

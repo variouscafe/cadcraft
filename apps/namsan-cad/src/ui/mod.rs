@@ -6,7 +6,9 @@ pub mod banner;
 pub mod info;
 pub mod layers;
 pub mod layouts;
+pub mod license;
 pub mod measure_bar;
+pub mod more;
 pub mod open;
 pub mod sheet;
 pub mod start;
@@ -48,6 +50,9 @@ pub struct UiState {
     pub sheet_view: sheet::SheetView,
     /// Where the sheet is (last frame), so the canvas leaves its touches alone.
     pub sheet_rect: Option<Rect>,
+    /// Width the landscape side panel takes at the right (the toolbar leaves it free); 0 when
+    /// there is none.
+    pub side_reserved: f32,
     pub measure: crate::measure::Measure,
     /// Where the measure card is (last frame).
     pub measure_rect: Option<Rect>,
@@ -64,6 +69,14 @@ pub struct UiState {
     pub pick_requested: bool,
     /// Files may be waiting in the inbox (the shell sets this when Java reports one).
     pub inbox_check: bool,
+    pub settings: crate::settings::Settings,
+    settings_path: std::path::PathBuf,
+    /// The settings changed since the shell last applied them (to the system and the engine).
+    pub settings_changed: bool,
+    /// Share files being made.
+    pub exports: crate::export::Exports,
+    /// A share file is ready: the shell opens the share sheet for it.
+    pub share_request: Option<crate::export::Ready>,
 }
 
 /// How long a toast stays, in seconds.
@@ -72,7 +85,14 @@ const TOAST_SECS: f64 = 2.0;
 impl UiState {
     /// `root` is the app-private folder holding the inbox and the recent copies.
     pub fn new(root: std::path::PathBuf) -> Self {
+        let settings_path = root.join("settings.json");
+        let exports = crate::export::Exports::new(&root);
         Self {
+            settings: crate::settings::Settings::load(&settings_path),
+            settings_path,
+            settings_changed: true,
+            exports,
+            share_request: None,
             screen: Screen::Start,
             toast: None,
             landscape: None,
@@ -83,6 +103,7 @@ impl UiState {
             sheet: None,
             sheet_view: sheet::SheetView::default(),
             sheet_rect: None,
+            side_reserved: 0.0,
             measure: crate::measure::Measure::Off,
             measure_rect: None,
             finger: None,
@@ -91,6 +112,15 @@ impl UiState {
             partial_read: false,
             pick_requested: false,
             inbox_check: true,
+        }
+    }
+
+    /// Change a setting, keep it, and tell the shell to apply it.
+    pub fn change_settings(&mut self, change: impl FnOnce(&mut crate::settings::Settings)) {
+        change(&mut self.settings);
+        self.settings_changed = true;
+        if let Err(e) = self.settings.save(&self.settings_path) {
+            log::warn!("could not save the settings: {e}");
         }
     }
 
@@ -120,8 +150,10 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     if state.screen == Screen::Viewer {
         measure_card(app, ui, state, frame);
     }
+    more::poll_share(state, ui.input(|i| i.time));
     sheet::show(app, ui, state, frame);
     open::progress(ui, state, frame);
+    more::progress(ui, state, frame);
     draw_toast(ui, state, frame);
 }
 

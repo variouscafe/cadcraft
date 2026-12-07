@@ -41,10 +41,36 @@ pub fn copy_text(text: &str) {
     }
 }
 
+/// Tell the activity how the app is themed (0 system, 1 light, 2 dark), so the status-bar and
+/// navigation-bar icons keep their contrast (`MainActivity.setThemeMode`).
+pub fn set_theme_mode(mode: i32) {
+    if let Err(e) = call_activity(Call::Theme(mode)) {
+        log::warn!("could not set the theme mode: {e}");
+    }
+}
+
+/// Lock or unlock the screen orientation (`MainActivity.setRotationLock`).
+pub fn set_rotation_lock(lock: bool) {
+    if let Err(e) = call_activity(Call::Rotation(lock)) {
+        log::warn!("could not set the rotation lock: {e}");
+    }
+}
+
+/// Open the system share sheet for the file at `path` (`MainActivity.shareFile`): `mime` is its
+/// type and `title` the chooser's title. The file must be under `filesDir/share`.
+pub fn share_file(path: &std::path::Path, mime: &str, title: &str) {
+    if let Err(e) = call_activity(Call::Share(path.to_string_lossy().as_ref(), mime, title)) {
+        log::warn!("could not open the share sheet: {e}");
+    }
+}
+
 enum Call<'a> {
     Pick,
     Exit,
     Copy(&'a str),
+    Theme(i32),
+    Rotation(bool),
+    Share(&'a str, &'a str, &'a str),
 }
 
 #[allow(unsafe_code)]
@@ -62,6 +88,13 @@ fn call_activity(call: Call<'_>) -> Result<(), String> {
             Call::Copy(t) => {
                 let s = env.new_string(t)?;
                 env.call_method(&activity, jni_str!("copyText"), jni_sig!((text: JString) -> void), &[JValue::Object(&s)])?
+            }
+            Call::Theme(mode) => env.call_method(&activity, jni_str!("setThemeMode"), jni_sig!("(I)V"), &[JValue::Int(mode)])?,
+            Call::Rotation(lock) => env.call_method(&activity, jni_str!("setRotationLock"), jni_sig!("(Z)V"), &[JValue::Bool(lock)])?,
+            Call::Share(path, mime, title) => {
+                let (p, m, t) = (env.new_string(path)?, env.new_string(mime)?, env.new_string(title)?);
+                let sig = jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+                env.call_method(&activity, jni_str!("shareFile"), sig, &[JValue::Object(&p), JValue::Object(&m), JValue::Object(&t)])?
             }
         };
         Ok(())
