@@ -21,3 +21,4 @@
 - 2026-12-07 | M1 | 자리만 있는 버튼(파일 열기·레이어·배치·측정·더보기)은 "곧 제공될 기능입니다" 토스트를 띄움(성공처럼 보이지 않게, AGENTS 15) | 레이어/배치/측정은 M4, 파일 열기는 M3
 - 2026-12-07 | M1 | 알려진 문제: `cargo xtask layers` 가 `namsan-cad` 를 "unknown workspace crate" 로 실패시킴(M0 부터). 고치려면 upstream `xtask/src/layers.rs` TABLE 수정이 필요해 SPEC 1절 허용 목록 밖이라 보류 | 리드 결정 필요
 - 2026-12-07 | M1 | debug arm64 APK 80.35MB(.so 77.8MB, 한글 부분 집합 포함; M0 은 85MB 였음). gradle 증분 빌드를 반복하면 APK 가 158MB 로 부풀어(미정리 zip) `gradlew clean` 후 다시 빌드해야 정확한 크기가 나옴 | 크기 측정 시 주의
+- 2026-12-07 | M1 검토 | 리드 결정: `xtask/src/layers.rs` TABLE 에 namsan-cad 를 Exempt 로 등록(LOCAL 주석), SPEC 1절 허용 목록에 추가. canvas.rs `hide_viewport_label` 도 허용 목록에 추가 | `cargo xtask layers` 통과(15 crates)

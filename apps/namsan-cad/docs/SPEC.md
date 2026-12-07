@@ -34,6 +34,8 @@
 - 먼저 읽을 것: `AGENTS.md`(저장소 규칙), 이 지시서 전체, `apps/namsan-cad/docs/DECISIONS.md`, 지난 마일스톤 커밋(`git log --oneline main..HEAD`).
 - **upstream 파일 수정 최소화**: 모든 코드는 `apps/namsan-cad/` 안에 둔다. 예외는 아래뿐이며 각 수정 줄에 `// LOCAL(namsan):` 주석을 단다.
   - `crates/ui-egui/src/lib.rs` 에 `pub mod mobile;` 한 줄 (M1에서 추가)
+  - `xtask/src/layers.rs` TABLE 에 `("namsan-cad", Class::Exempt)` 한 줄 (리드 결정 2026-12-07, M1 후)
+  - `crates/ui-egui/src/canvas.rs` 의 `hide_viewport_label` 플래그 (M1, 데스크톱 동작 불변)
   - `crates/ui-egui/src/mobile.rs` 새 파일 (크레이트 내부 private 메서드 `ui_frame_begin` 등을 호출하기 위한 얇은 다리. 로직은 넣지 말고 앱 크레이트에서 구현)
   - 그 밖에 upstream 크레이트를 고쳐야만 하는 경우: 최소 수정 + `DECISIONS.md` 에 이유 기록.
 - 코드 규칙
