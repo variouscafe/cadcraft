@@ -183,6 +183,8 @@ pub struct CanvasState {
     pub(crate) dyn_menu_fresh: bool,
     /// Zoom to extents once the canvas size is known (after opening a drawing).
     pub zoom_pending: bool,
+    /// LOCAL(namsan): the mobile shell hides the desktop's "+ | Top | 2D Wireframe" viewport label.
+    pub hide_viewport_label: bool, // LOCAL(namsan)
     pub build_ms: f64,
     pub draw_ms: f64,
     hover_at: Option<Pos2>,
@@ -634,7 +636,10 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
     if app.ui.show_viewcube && sheet.is_none() {
         draw_viewcube(app, ui, rect);
     }
-    viewport_label(painter, rect);
+    if !app.canvas.hide_viewport_label {
+        // LOCAL(namsan): see CanvasState::hide_viewport_label (the `if` above too).
+        viewport_label(painter, rect);
+    }
     // Typing and Escape reach the command line even when its overlay is hidden, unless the
     // inline constraint editor already handled this frame's keys (Enter would otherwise repeat
     // `last_command`, e.g. immediately undoing the edit after Cmd+Z).
