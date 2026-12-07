@@ -1,5 +1,6 @@
 //! The viewer screen: top bar, full-width canvas, bottom toolbar, all inset-aware.
 
+use cadcraft_engine::View;
 use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::canvas;
 use cadcraft_ui_egui::icons::Icon;
@@ -29,16 +30,29 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
         if app.session.docs.is_empty() {
             state.screen = Screen::Start;
         } else {
-            // A turned screen (portrait <-> landscape) fits the drawing again; M2's gestures
-            // will refine this to keep a view the user has moved.
+            // A turned screen (portrait <-> landscape) fits the drawing again, unless the user
+            // has moved the view: then the center and the on-screen scale stay.
             let landscape = ui.available_width() > ui.available_height();
+            let height = ui.available_height();
             if state.landscape.is_some_and(|was| was != landscape) {
-                app.canvas.zoom_pending = true;
+                match state.canvas_height.filter(|_| state.view_moved) {
+                    Some(old) if old > 1.0 && height > 1.0 => keep_scale(app, height / old),
+                    _ => app.canvas.zoom_pending = true,
+                }
             }
             state.landscape = Some(landscape);
+            state.canvas_height = Some(height);
             canvas::show(app, ui);
         }
     });
+}
+
+/// Scale the view height by `ratio` (new canvas height / old): the same drawing size on screen.
+fn keep_scale(app: &mut CadApp, ratio: f32) {
+    if let Ok(st) = app.session.state_mut() {
+        let v = st.view();
+        st.set_view_quiet(View { height: v.height * f64::from(ratio), ..v });
+    }
 }
 
 fn top_bar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
@@ -91,6 +105,7 @@ fn close_drawing(app: &mut CadApp, state: &mut UiState) {
         log::warn!("closing the drawing failed: {e}");
     }
     state.screen = Screen::Start;
+    state.view_moved = false;
 }
 
 fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
@@ -103,6 +118,7 @@ fn toolbar(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
         if toolbar_item(ui, cell, *icon, text(frame.lang, *key), false, &format!("tool_{n}")) {
             match key {
                 Key::Fit => {
+                    state.view_moved = false;
                     if let Err(e) = app.run("zoom.extents", serde_json::json!({})) {
                         log::warn!("zoom.extents failed: {e}");
                     }

@@ -26,6 +26,11 @@ pub struct UiState {
     toast: Option<(Key, f64)>,
     /// The canvas was wider than tall in the last frame (`None` before the first one).
     landscape: Option<bool>,
+    /// The canvas height in the last frame, to keep the on-screen scale across a rotation.
+    canvas_height: Option<f32>,
+    /// The user panned or zoomed since the drawing was last fitted (set by the touch layer,
+    /// cleared by Fit and by closing the drawing); a rotation then keeps the view.
+    pub view_moved: bool,
 }
 
 /// How long a toast stays, in seconds.
@@ -33,7 +38,7 @@ const TOAST_SECS: f64 = 2.0;
 
 impl UiState {
     pub fn new() -> Self {
-        Self { screen: Screen::Start, toast: None, landscape: None }
+        Self { screen: Screen::Start, toast: None, landscape: None, canvas_height: None, view_moved: false }
     }
 
     /// Show a short message at the bottom of the screen.

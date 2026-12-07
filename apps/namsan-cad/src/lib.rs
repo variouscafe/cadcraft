@@ -7,8 +7,11 @@
 //! `cargo clippy` run on the desktop too.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod gesture;
 pub mod insets;
+pub mod motion;
 pub mod strings;
+pub mod touch;
 pub mod ui;
 
 #[cfg(target_os = "android")]
