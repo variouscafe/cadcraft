@@ -21,7 +21,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -38,6 +38,15 @@ android {
 
     buildTypes {
         release {
+            // The Java side is a few small classes; this shrinks/obfuscates only that (Rust is native code).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            // Native symbol tables for Play's crash reports (the .so files themselves ship stripped).
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
+            proguardFiles("proguard-rules.pro")
+            // Without android/keystore.properties the release is signed with the debug key: good
+            // enough to check the build, NOT uploadable to Google Play (see docs/RELEASE.md).
             signingConfig = if (ksProps.isNotEmpty()) signingConfigs.getByName("upload") else signingConfigs.getByName("debug")
         }
     }

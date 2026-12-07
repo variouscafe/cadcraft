@@ -11,6 +11,8 @@ export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/C
 [ -f target-fonts/fonts/manifest.txt ] || tools/fonts-subset/build.sh >/dev/null
 export CRAFT_FONTS_DIR=${CRAFT_FONTS_DIR:-$PWD/target-fonts}
 # CRAFT_I18N_DIR (engine messages in Korean) is not set: see DECISIONS.md (M1).
+# The About sheet shows the Android versionName (single source: android/app/build.gradle.kts).
+export NAMSAN_VERSION=$(grep -m1 'versionName' android/app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
 rm -rf android/app/src/main/jniLibs
 ABIS=(-t arm64-v8a)
 [ "$MODE" != debug ] && ABIS=(-t arm64-v8a -t x86_64)
