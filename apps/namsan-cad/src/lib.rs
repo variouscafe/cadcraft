@@ -1,0 +1,25 @@
+//! Namsan CAD: the mobile DWG/DXF viewer for Android.
+//!
+//! A LOCAL addition to the fork: the same [`cadcraft_ui_egui::CadApp`] the desktop and web apps
+//! run, started through eframe's NativeActivity backend. Build the APK with
+//! `apps/namsan-cad/tools/android-build.sh`. The lib is empty on other targets so a
+//! workspace-wide `cargo build` still passes on the desktop.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+#[cfg(target_os = "android")]
+mod io_hooks;
+#[cfg(target_os = "android")]
+mod shell;
+
+/// The entry point android-activity's NativeActivity glue calls on the app's main thread.
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("namsan"));
+    io_hooks::install();
+    let options = eframe::NativeOptions { android_app: Some(app), renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    if let Err(e) = eframe::run_native("Namsan CAD", options, Box::new(|cc| Ok(Box::new(shell::Shell::new(cc))))) {
+        log::error!("Namsan CAD failed to start: {e}");
+    }
+}
