@@ -43,6 +43,10 @@ pub enum Key {
     ErrDxfHint,
     ErrUnreadableTitle,
     ErrUnreadableHint,
+    ErrTimeoutTitle,
+    ErrTimeoutHint,
+    ErrTooLargeHereHint,
+    CancelOpen,
     Details,
     Close,
     Cancel,
@@ -129,7 +133,7 @@ pub enum Key {
 }
 
 /// Every key, for tests and tools that walk the whole table.
-pub const ALL: [Key; 109] = [
+pub const ALL: [Key; 113] = [
     Key::AppName,
     Key::Tagline,
     Key::OpenFile,
@@ -156,6 +160,10 @@ pub const ALL: [Key; 109] = [
     Key::ErrDxfHint,
     Key::ErrUnreadableTitle,
     Key::ErrUnreadableHint,
+    Key::ErrTimeoutTitle,
+    Key::ErrTimeoutHint,
+    Key::ErrTooLargeHereHint,
+    Key::CancelOpen,
     Key::Details,
     Key::Close,
     Key::Cancel,
@@ -270,6 +278,10 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::ErrDxfHint => ("파일이 손상되었거나 올바른 DXF 형식이 아닐 수 있습니다. CAD 프로그램에서 DXF로 다시 저장해 보세요.", "The file may be damaged or not valid DXF. Save it again as DXF from your CAD program and retry."),
         Key::ErrUnreadableTitle => ("파일을 가져오지 못했습니다", "Couldn't get the file"),
         Key::ErrUnreadableHint => ("저장 공간이 부족하거나 파일 접근이 끊겼을 수 있습니다. 파일을 다시 선택해 주세요.", "The device may be out of storage, or access to the file was lost. Pick the file again."),
+        Key::ErrTimeoutTitle => ("열기에 너무 오래 걸립니다", "Opening is taking too long"),
+        Key::ErrTimeoutHint => ("2분 안에 열리지 않아 중단했습니다. 도면이 매우 크거나 손상되었을 수 있습니다. 불필요한 개체를 정리하거나 DXF로 다시 저장해 시도해 보세요.", "It didn't open within 2 minutes, so it was stopped. The drawing may be very large or damaged. Purge what you don't need, or save it again as DXF and retry."),
+        Key::ErrTooLargeHereHint => ("이 기기에서는 큰 DWG(20MB 초과)를 안전하게 열 수 없습니다. DXF로 저장하거나 도면을 나누어 다시 시도해 주세요.", "This device can't safely open a large DWG (over 20 MB). Save it as DXF or split the drawing and try again."),
+        Key::CancelOpen => ("열기 취소", "Cancel opening"),
         Key::Details => ("자세한 내용", "Details"),
         Key::Close => ("닫기", "Close"),
         Key::Cancel => ("취소", "Cancel"),

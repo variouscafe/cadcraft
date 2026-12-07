@@ -44,6 +44,9 @@ public class MainActivity extends NativeActivity {
 
     private static native void nativeNight(boolean night);
 
+    /** Whether the system is restoring an earlier instance (it ended the process, e.g. low memory). */
+    private static native void nativeRestored(boolean restored);
+
     /** A file finished copying into filesDir/inbox (called from a worker thread). */
     private static native void nativeInboxReady();
 
@@ -57,6 +60,8 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before the native thread starts: Rust reads it to bring the last drawing back.
+        nativeRestored(savedInstanceState != null);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);

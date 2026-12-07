@@ -20,6 +20,7 @@ pub mod measure;
 pub mod motion;
 pub mod open_error;
 pub mod recent;
+pub mod resume;
 pub mod select;
 pub mod settings;
 pub mod store;

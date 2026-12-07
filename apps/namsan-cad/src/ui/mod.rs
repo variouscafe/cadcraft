@@ -10,6 +10,7 @@ pub mod license;
 pub mod measure_bar;
 pub mod more;
 pub mod open;
+pub mod session;
 pub mod sheet;
 pub mod start;
 pub mod thumbs;
@@ -56,6 +57,10 @@ pub struct UiState {
     pub measure: crate::measure::Measure,
     /// Where the measure card is (last frame).
     pub measure_rect: Option<Rect>,
+    /// Where the "opening" card is (last frame).
+    pub progress_rect: Option<Rect>,
+    /// What the resume note tracks (see `session.rs`).
+    pub resume: session::Resume,
     /// The finger on the canvas, for the measure snap preview.
     pub finger: Option<egui::Pos2>,
     /// The state before the last tap, to undo it when the tap turns out to be half of a double
@@ -109,6 +114,8 @@ impl UiState {
             side_reserved: 0.0,
             measure: crate::measure::Measure::Off,
             measure_rect: None,
+            progress_rect: None,
+            resume: session::Resume::default(),
             finger: None,
             copy_request: None,
             tap_undo: None,

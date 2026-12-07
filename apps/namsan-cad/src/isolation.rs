@@ -4,6 +4,60 @@
 //! decides, with a one-time start-up probe, between the isolated reader and the in-process one.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set by [`setup`] when the worker cannot run and DWG files are read inside the app.
+static IN_PROCESS: AtomicBool = AtomicBool::new(false);
+
+/// Largest DWG the app reads itself when there is no worker to shield it (a hostile or huge file
+/// then ends the whole app, so the exposure is limited).
+pub const IN_PROCESS_MAX_BYTES: u64 = 20 << 20;
+
+/// Whether DWG files are being read inside the app process.
+pub fn reads_in_process() -> bool {
+    IN_PROCESS.load(Ordering::Relaxed)
+}
+
+/// Whether a file of `size` bytes called `name` must be refused: a DWG over the in-process limit
+/// while there is no worker. (DXF is parsed by safe Rust code and is not limited here.)
+pub fn refuse_in_process(name: &str, size: u64, in_process: bool) -> bool {
+    in_process && size > IN_PROCESS_MAX_BYTES && name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("dwg"))
+}
+
+/// Process ids of the children of `parent` running the worker, found through `proc_root`
+/// (`/proc`): the `stat` file gives the parent id, `cmdline` the program.
+pub fn worker_children(proc_root: &Path, parent: u32) -> Vec<u32> {
+    let Ok(dir) = std::fs::read_dir(proc_root) else { return Vec::new() };
+    dir.filter_map(|e| {
+        let e = e.ok()?;
+        let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+        let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+        // "pid (comm) S ppid ...": the name may hold spaces and parentheses, so go from the last ')'.
+        let ppid: u32 = stat[stat.rfind(')')? + 1..].split_whitespace().nth(1)?.parse().ok()?;
+        let cmd = std::fs::read(e.path().join("cmdline")).ok()?;
+        (ppid == parent && String::from_utf8_lossy(&cmd).contains(WORKER_FILE)).then_some(pid)
+    })
+    .collect()
+}
+
+/// End every worker process this app started (cancelling or abandoning a slow open). The read
+/// that was waiting for one then fails at once.
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+pub fn kill_workers() -> usize {
+    let pids = worker_children(Path::new("/proc"), std::process::id());
+    for pid in &pids {
+        // SAFETY: `kill` only sends a signal to a process id we just found as our own child.
+        let _ = unsafe { libc::kill(*pid as libc::pid_t, libc::SIGKILL) };
+    }
+    pids.len()
+}
+
+/// No worker processes exist off Android.
+#[cfg(not(target_os = "android"))]
+pub fn kill_workers() -> usize {
+    0
+}
 
 /// The file name the worker is packaged under (Gradle only packages `lib*.so`).
 pub const WORKER_FILE: &str = "libdwgworker.so";
@@ -68,6 +122,7 @@ pub fn setup(maps: &str, library: &str) -> Mode {
             log::info!("DWG files are read in a child process: {}", p.display());
         }
         _ => {
+            IN_PROCESS.store(true, Ordering::Relaxed);
             cadcraft_io::dwg_worker::allow_in_process();
             log::warn!("DWG files are read inside the app: {}", why.unwrap_or_default());
         }
@@ -92,6 +147,37 @@ mod tests {
         assert_eq!(worker_path(MAPS, "libnamsan_cad.so"), Some(PathBuf::from("/data/app/~~xyz==/namsancad.suseona.com-abc==/lib/arm64/libdwgworker.so")));
         assert_eq!(lib_dir_from_maps(MAPS, "libother.so"), None);
         assert_eq!(lib_dir_from_maps("", "libnamsan_cad.so"), None);
+    }
+
+    #[test]
+    fn the_in_process_limit_only_refuses_big_dwg_files() {
+        let big = IN_PROCESS_MAX_BYTES + 1;
+        assert!(refuse_in_process("a.dwg", big, true));
+        assert!(refuse_in_process("A.DWG", big, true));
+        assert!(!refuse_in_process("a.dwg", IN_PROCESS_MAX_BYTES, true));
+        assert!(!refuse_in_process("a.dwg", big, false));
+        assert!(!refuse_in_process("a.dxf", big, true));
+    }
+
+    #[test]
+    fn workers_are_found_by_parent_and_program() {
+        let root = std::env::temp_dir().join(format!("namsan-proc-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mk = |pid: &str, stat: &str, cmd: &str| {
+            let d = root.join(pid);
+            std::fs::create_dir_all(&d).expect("dir");
+            std::fs::write(d.join("stat"), stat).expect("stat");
+            std::fs::write(d.join("cmdline"), cmd).expect("cmd");
+        };
+        mk("101", "101 (libdwgworker.so) S 100 1 1 0", "/data/app/x/lib/arm64/libdwgworker.so\0--dwg-worker\0");
+        mk("102", "102 (my (odd) name) S 100 1 1 0", "/data/app/x/lib/arm64/libdwgworker.so\0");
+        mk("103", "103 (libdwgworker.so) S 999 1 1 0", "/data/app/x/lib/arm64/libdwgworker.so\0");
+        mk("104", "104 (sh) S 100 1 1 0", "/system/bin/sh\0");
+        std::fs::create_dir_all(root.join("self")).expect("non-numeric");
+        let mut found = worker_children(&root, 100);
+        found.sort_unstable();
+        assert_eq!(found, vec![101, 102]);
+        assert!(worker_children(&root.join("missing"), 100).is_empty());
     }
 
     #[test]

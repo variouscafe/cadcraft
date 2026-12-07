@@ -64,6 +64,7 @@ pub fn close_drawing(app: &mut CadApp, state: &mut UiState) {
         log::warn!("closing the drawing failed: {e}");
     }
     state.screen = Screen::Start;
+    state.resume.current = None;
     state.view_moved = false;
     state.partial_read = false;
     state.sheet = None;

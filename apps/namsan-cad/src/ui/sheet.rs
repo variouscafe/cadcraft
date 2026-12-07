@@ -190,7 +190,10 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
     };
     let mut choice = Choice::None;
     let mut drag_done = None;
-    let out = egui::Area::new(ui.scope_id().with("ns_sheet")).order(Order::Tooltip).anchor(anchor, offset).show(&ctx, |ui| {
+    // A new area per opening: one reused across sheets keeps the size the last one left (an empty
+    // closing frame), and an idle screen would then show the next sheet cut to that.
+    let area_id = ui.scope_id().with(("ns_sheet", view.opened.to_bits()));
+    let out = egui::Area::new(area_id).order(Order::Tooltip).anchor(anchor, offset).show(&ctx, |ui| {
         let below = if float && !side { 0.0 } else { frame.insets.bottom };
         // The side panel keeps a thin bottom margin: a low landscape screen needs the height for lists.
         let foot = if side { SIDE_FOOT } else { tokens::GUTTER };
@@ -213,7 +216,13 @@ pub fn show(app: &mut CadApp, ui: &mut Ui, state: &mut UiState, frame: Frame) {
             });
         });
     });
-    view.height = out.response.rect.height();
+    // A sheet whose content settled to another height (a list laid out for the first time) is
+    // drawn once more, or an idle screen would keep the half-laid-out first frame.
+    let settled = out.response.rect.height();
+    if (settled - view.height).abs() > 0.5 {
+        ctx.request_repaint();
+    }
+    view.height = settled;
     state.sheet_rect = Some(out.response.rect);
     // The toolbar makes room for the side panel instead of sitting under it.
     state.side_reserved = if side { SIDE_WIDTH * (1.0 - slide) } else { 0.0 };

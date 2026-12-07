@@ -18,6 +18,9 @@ pub const THUMB_MAX_ENTITIES: usize = 150_000;
 pub const THUMB_W: u32 = 256;
 pub const THUMB_H: u32 = 192;
 
+/// A read that takes longer than this is stopped (the DWG worker killed) and reported.
+pub const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// A file being read on a worker thread.
 struct Job {
     entry: Entry,
@@ -72,6 +75,12 @@ impl Library {
         if self.jobs.iter().any(|j| j.entry.id == entry.id) {
             return;
         }
+        if crate::isolation::refuse_in_process(&entry.name, entry.size, crate::isolation::reads_in_process()) {
+            let (tx, rx) = channel();
+            let _ = tx.send(Err(format!("open: {}", crate::open_error::TOO_LARGE_HERE)));
+            self.jobs.push(Job { entry, fresh, started: Instant::now(), rx });
+            return;
+        }
         let (tx, rx) = channel();
         let path = self.store.file_path(&entry);
         let wake = ctx.clone();
@@ -123,6 +132,27 @@ impl Library {
             }
         });
         done
+    }
+
+    /// Stop every read in progress without a message: the user cancelled. The DWG worker is ended
+    /// (a read inside the app cannot be stopped, its result is just dropped); copies made for
+    /// these opens are deleted again.
+    pub fn cancel(&mut self) {
+        crate::isolation::kill_workers();
+        for job in std::mem::take(&mut self.jobs) {
+            self.failed(&job.entry, job.fresh);
+        }
+    }
+
+    /// Reads running longer than `limit` are stopped like a cancel and returned as failures.
+    pub fn expire(&mut self, limit: std::time::Duration) -> Vec<Finished> {
+        if !self.jobs.iter().any(|j| j.started.elapsed() > limit) {
+            return Vec::new();
+        }
+        crate::isolation::kill_workers();
+        let (late, rest): (Vec<Job>, Vec<Job>) = std::mem::take(&mut self.jobs).into_iter().partition(|j| j.started.elapsed() > limit);
+        self.jobs = rest;
+        late.into_iter().map(|j| Finished { entry: j.entry, fresh: j.fresh, result: Err(format!("open: timed out after {} s", limit.as_secs())) }).collect()
     }
 
     /// A drawing opened: it goes first in the list, old copies beyond the limits are deleted.
@@ -267,6 +297,35 @@ mod tests {
         lib.failed(&f.entry, f.fresh);
         assert!(!lib.store.file_path(&f.entry).exists());
         assert!(lib.recents.entries.is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_open_leaves_no_copy_and_no_result() {
+        crate::io_hooks::install();
+        let mut lib = Library::new(temp_root("cancel"));
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/apartment.dxf")).expect("sample");
+        put_in_inbox(&lib, "0001", "apartment.dxf", &bytes);
+        lib.take_inbox(&egui::Context::default());
+        assert!(lib.busy());
+        lib.cancel();
+        assert!(!lib.busy());
+        assert!(lib.recents.entries.is_empty());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(lib.poll().is_empty());
+    }
+
+    #[test]
+    fn a_read_over_the_time_limit_is_reported_as_timed_out() {
+        crate::io_hooks::install();
+        let mut lib = Library::new(temp_root("late"));
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/apartment.dxf")).expect("sample");
+        put_in_inbox(&lib, "0001", "apartment.dxf", &bytes);
+        lib.take_inbox(&egui::Context::default());
+        assert!(lib.expire(Duration::from_secs(60)).is_empty());
+        let late = lib.expire(Duration::ZERO);
+        assert_eq!(late.len(), 1);
+        assert!(late[0].result.as_ref().is_err_and(|e| e.contains("timed out")));
+        assert!(!lib.busy());
     }
 
     #[test]

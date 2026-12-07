@@ -125,7 +125,7 @@ pub fn about(ui: &mut Ui, lang: Lang, height: f32) -> Option<Out> {
         ui.add_space(8.0);
         ui.label(RichText::new(t(Key::AppName)).font(FontId::proportional(28.0)).color(p.text).strong());
         ui.add_space(2.0);
-        let version = ui.add(egui::Label::new(RichText::new(format!("{} {}", t(Key::AboutVersion), env!("CARGO_PKG_VERSION"))).font(FontId::proportional(14.0)).color(p.text_dim)).sense(egui::Sense::click()));
+        let version = ui.add(egui::Label::new(RichText::new(format!("{} {}", t(Key::AboutVersion), crate::format::APP_VERSION)).font(FontId::proportional(14.0)).color(p.text_dim)).sense(egui::Sense::click()));
         if version.clicked() {
             count_version_tap(ui);
         }

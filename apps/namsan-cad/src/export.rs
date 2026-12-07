@@ -98,10 +98,29 @@ pub fn render(job: &Job) -> Result<Vec<u8>, String> {
 /// white (white, light grey) are drawn dark by the rasteriser's `display_rgb`, as in the PDF.
 fn png_paper(drawing: &Drawing, space: &Space, size: (u32, u32), window: Option<Bounds2>) -> Result<Vec<u8>, String> {
     let options = cadcraft_render::Options { transparency: true, ..cadcraft_render::Options::default() };
-    let list = cadcraft_render::build(drawing, space, &options);
+    let mut list = cadcraft_render::build(drawing, space, &options);
+    // Light inks (yellow, cyan, light green) are unreadable on white: darken them, keep the hue.
+    for prim in &mut list.prims {
+        prim.color = paper_ink(prim.color);
+    }
     let view = cadcraft_io::png_view(&list.bounds, size.0, size.1, window);
     let raster = cadcraft_render::raster::RasterOptions { background: PAPER, ..cadcraft_render::raster::RasterOptions::default() };
     cadcraft_render::raster::render_png(&list, &view, &raster).ok_or_else(|| "render failed".to_owned())
+}
+
+/// Highest luminance an ink keeps on white paper (0..1). Index 7 and black are not affected:
+/// the rasteriser already draws colour 7 black on a light background.
+const PAPER_MAX_LUMA: f64 = 0.42;
+
+/// `c` scaled down to at most [`PAPER_MAX_LUMA`], same hue; darker colours are unchanged.
+pub fn paper_ink(c: cadcraft_color::Rgb) -> cadcraft_color::Rgb {
+    let luma = c.luma();
+    if luma <= PAPER_MAX_LUMA {
+        return c;
+    }
+    let k = PAPER_MAX_LUMA / luma;
+    let scale = |v: u8| (f64::from(v) * k).round().clamp(0.0, 255.0) as u8;
+    cadcraft_color::Rgb(scale(c.0), scale(c.1), scale(c.2))
 }
 
 /// The paper colour of PNG exports.
@@ -191,6 +210,22 @@ fn write(dir: &Path, job: &Job) -> Result<Ready, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_inks_darken_and_dark_ones_stay() {
+        use cadcraft_color::Rgb;
+        for light in [Rgb(255, 255, 0), Rgb(0, 255, 255), Rgb(0, 255, 0), Rgb(255, 255, 255), Rgb(200, 200, 200)] {
+            let dark = paper_ink(light);
+            assert!(dark.luma() <= PAPER_MAX_LUMA + 0.01, "{light:?} -> {dark:?}");
+            assert!(dark.luma() > 0.2, "{light:?} stays visible");
+        }
+        assert_eq!(paper_ink(Rgb(255, 0, 0)), Rgb(255, 0, 0));
+        assert_eq!(paper_ink(Rgb(0, 0, 255)), Rgb(0, 0, 255));
+        assert_eq!(paper_ink(Rgb(0, 0, 0)), Rgb(0, 0, 0));
+        // Hue kept: yellow stays red = green > blue.
+        let y = paper_ink(Rgb(255, 255, 0));
+        assert!(y.0 == y.1 && y.2 == 0);
+    }
 
     #[test]
     fn names_keep_the_stem_and_swap_the_extension() {

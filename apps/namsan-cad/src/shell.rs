@@ -16,6 +16,8 @@ pub struct Shell {
     /// The graphics path this run started with and the app folder, until a few frames have been
     /// shown and the path is recorded as working.
     gpu_pending: Option<(Plan, std::path::PathBuf, u32)>,
+    /// The app-private folder.
+    root: std::path::PathBuf,
     app: CadApp,
     state: UiState,
     touch: TouchLayer,
@@ -48,7 +50,9 @@ impl Shell {
         // Selected objects are highlighted but show no editing grips (there is no editing).
         app.session.settings.grips = 0;
         platform::set_wake(cc.egui_ctx.clone());
-        Self { gpu_pending: Some((plan, root, 0)), app, state: UiState::new(platform::data_dir()), touch: TouchLayer::default(), last_back: None }
+        let mut state = UiState::new(platform::data_dir());
+        ui::session::begin(&mut state, &root, platform::restored(), &cc.egui_ctx);
+        Self { gpu_pending: Some((plan, root.clone(), 0)), root, app, state, touch: TouchLayer::default(), last_back: None }
     }
 
     /// The chosen appearance, or the system's (the Java side reports it; `ThemePref::System`
@@ -118,7 +122,7 @@ impl eframe::App for Shell {
         let insets = Insets::current_px().to_points(ctx.pixels_per_point());
         // The banner, the sheet and the measure card sit over the canvas: their touches are the UI's.
         let banner = self.state.partial_read.then(|| ui::banner::rect(ctx.content_rect(), insets));
-        self.touch.blocked = banner.into_iter().chain(self.state.sheet_rect).chain(self.state.measure_rect).collect();
+        self.touch.blocked = banner.into_iter().chain(self.state.sheet_rect).chain(self.state.measure_rect).chain(self.state.progress_rect).collect();
         self.touch.process(&mut self.app, ctx, raw, viewing);
         self.state.view_moved |= self.touch.take_moved();
         self.state.finger = self.touch.finger;
@@ -159,6 +163,7 @@ impl eframe::App for Shell {
         }
         let was_moved = state.view_moved;
         mobile::viewer_ui(app, ui, |app, ui| ui::show(app, ui, state, frame));
+        ui::session::sync(app, state, &self.root, ui.ctx());
         if was_moved && !state.view_moved {
             // Fit or close: a glide or zoom still running must not undo it.
             touch.reset();

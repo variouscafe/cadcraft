@@ -19,6 +19,10 @@ pub enum Problem {
     Dxf,
     /// The copy could not be made or read.
     Unreadable,
+    /// Took longer than the time limit and was stopped.
+    TimedOut,
+    /// A big DWG, and the isolated reader is not available on this device.
+    TooLargeHere,
 }
 
 impl Problem {
@@ -29,6 +33,8 @@ impl Problem {
             Self::TooLarge => Key::ErrTooLargeTitle,
             Self::Dwg | Self::Dxf => Key::ErrCorruptTitle,
             Self::Unreadable => Key::ErrUnreadableTitle,
+            Self::TimedOut => Key::ErrTimeoutTitle,
+            Self::TooLargeHere => Key::ErrTooLargeTitle,
         }
     }
 
@@ -40,6 +46,8 @@ impl Problem {
             Self::Dwg => Key::ErrDwgHint,
             Self::Dxf => Key::ErrDxfHint,
             Self::Unreadable => Key::ErrUnreadableHint,
+            Self::TimedOut => Key::ErrTimeoutHint,
+            Self::TooLargeHere => Key::ErrTooLargeHereHint,
         }
     }
 }
@@ -48,11 +56,20 @@ fn extension(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// The message `library.rs` gives a DWG refused for its size when there is no isolated reader.
+pub const TOO_LARGE_HERE: &str = "dwg too large for in-process reading";
+
 /// Classify a failure of `name` (`size` bytes) whose engine message is `raw`.
 pub fn classify(name: &str, size: u64, raw: &str) -> Problem {
     let low = raw.to_ascii_lowercase();
     if size == 0 {
         return Problem::Empty;
+    }
+    if low.contains("timed out") {
+        return Problem::TimedOut;
+    }
+    if low.contains(TOO_LARGE_HERE) {
+        return Problem::TooLargeHere;
     }
     if low.contains("larger than") || low.contains("too large") || low.contains("too big") {
         return Problem::TooLarge;
@@ -102,11 +119,13 @@ mod tests {
         assert_eq!(classify("noext", 100, "open: whatever"), Problem::Unsupported);
         assert_eq!(classify("a.dwg", 100, "open: file is larger than 512 MB"), Problem::TooLarge);
         assert_eq!(classify("a.dwg", 100, "open: /x/a.dwg: the file could not be read"), Problem::Unreadable);
+        assert_eq!(classify("a.dwg", 100, "open: timed out after 120 s"), Problem::TimedOut);
+        assert_eq!(classify("a.dwg", 100, &format!("open: {TOO_LARGE_HERE}")), Problem::TooLargeHere);
     }
 
     #[test]
     fn every_problem_has_a_title_and_hint() {
-        for p in [Problem::Empty, Problem::Unsupported, Problem::TooLarge, Problem::Dwg, Problem::Dxf, Problem::Unreadable] {
+        for p in [Problem::Empty, Problem::Unsupported, Problem::TooLarge, Problem::Dwg, Problem::Dxf, Problem::Unreadable, Problem::TimedOut, Problem::TooLargeHere] {
             assert_ne!(p.title(), p.hint());
         }
     }

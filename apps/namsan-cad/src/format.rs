@@ -51,6 +51,13 @@ fn date(unix_secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// The version shown in the About sheet: the Android `versionName` (the build script passes it
+/// as `NAMSAN_VERSION`), else this crate's version (desktop builds and tests).
+pub const APP_VERSION: &str = match option_env!("NAMSAN_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

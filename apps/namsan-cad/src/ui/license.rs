@@ -112,8 +112,14 @@ mod tests {
 
     #[test]
     fn the_embedded_text_has_the_expected_sections() {
-        assert!(TEXT.contains("== Fonts =="));
+        assert!(TEXT.contains("== 1. CADCraft notice =="));
+        assert!(TEXT.contains("== 2. Rust libraries"));
+        assert!(TEXT.contains("== 3. Licence texts =="));
+        assert!(TEXT.contains("Used by ("));
+        assert!(TEXT.contains("NanumGothic"));
         assert!(TEXT.contains("SIL OPEN FONT LICENSE"));
+        assert!(TEXT.contains("Permission is hereby granted, free of charge"));
+        assert!(TEXT.contains("Copyright"));
         assert!(TEXT.contains("Mozilla Public License"));
         assert!(TEXT.contains("Apache License"));
         let lines = wrap(TEXT, 44);

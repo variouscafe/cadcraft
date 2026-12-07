@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::sheet::Sheet;
 use super::tokens::{self, Palette};
+use super::widgets::{ButtonStyle, text_button};
 use super::{Frame, Screen, UiState};
 use crate::library::{Finished, THUMB_MAX_ENTITIES};
 use crate::open_error;
@@ -24,7 +25,8 @@ pub fn pump(app: &mut CadApp, ui: &Ui, state: &mut UiState) {
             fail(state, &name, 1, &raw);
         }
     }
-    for f in state.library.poll() {
+    let late = state.library.expire(crate::library::OPEN_TIMEOUT);
+    for f in state.library.poll().into_iter().chain(late) {
         finish(app, state, f, &ctx);
     }
     if state.library.poll_thumbs() {
@@ -57,9 +59,10 @@ fn finish(app: &mut CadApp, state: &mut UiState, f: Finished, ctx: &egui::Contex
             log::warn!("closing the previous drawing failed: {e}");
         }
     }
-    // A viewer always fits the drawing on open: a saved view from the authoring tool is often a
+    // A viewer always fits the drawing on open (a restored drawing gets its saved view back below): a saved view from the authoring tool is often a
     // small detail window, which looks like a broken file on a phone.
     app.canvas.zoom_pending = true;
+    super::session::opened(app, state, &entry.id);
     state.partial_read = v.get("warnings").and_then(Value::as_array).is_some_and(|w| !w.is_empty());
     state.screen = Screen::Viewer;
     state.view_moved = false;
@@ -73,25 +76,36 @@ fn finish(app: &mut CadApp, state: &mut UiState, f: Finished, ctx: &egui::Contex
     }
 }
 
-/// The "Opening <name>… N s" card while a drawing is being read.
-pub fn progress(ui: &Ui, state: &UiState, frame: Frame) {
-    let Some((name, secs)) = state.library.progress() else { return };
+/// The "Opening <name>… N s" card while a drawing is being read, with a cancel button.
+pub fn progress(ui: &Ui, state: &mut UiState, frame: Frame) {
+    let Some((name, secs)) = state.library.progress().map(|(n, s)| (n.to_owned(), s)) else {
+        state.progress_rect = None;
+        return;
+    };
     let p = Palette::get();
     let ctx = ui.ctx();
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
-    egui::Area::new(ui.scope_id().with("ns_progress")).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).interactable(false).show(ctx, |ui| {
+    let mut cancel = false;
+    let card = egui::Area::new(ui.scope_id().with("ns_progress")).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
         egui::Frame::NONE
             .fill(p.screen)
             .stroke(egui::Stroke::new(1.0, p.accent))
             .corner_radius(tokens::RADIUS)
             .inner_margin(egui::Margin::symmetric(20, 16))
             .show(ui, |ui| {
-                ui.set_max_width(ctx.content_rect().width() - 64.0);
+                ui.set_width((ctx.content_rect().width() - 64.0).min(320.0));
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().color(p.accent));
                     ui.add(egui::Label::new(egui::RichText::new(format!("{}  {secs:.0} s", text(frame.lang, Key::Opening))).font(FontId::proportional(tokens::BODY)).color(p.text)));
                 });
-                ui.add(egui::Label::new(egui::RichText::new(name).font(FontId::proportional(13.0)).color(p.text_dim)).truncate());
+                ui.add(egui::Label::new(egui::RichText::new(&name).font(FontId::proportional(13.0)).color(p.text_dim)).truncate());
+                ui.add_space(10.0);
+                cancel = text_button(ui, text(frame.lang, Key::CancelOpen), ButtonStyle::Plain, "open_cancel");
             });
     });
+    state.progress_rect = Some(card.response.rect);
+    if cancel {
+        state.library.cancel();
+        state.progress_rect = None;
+    }
 }

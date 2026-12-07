@@ -10,6 +10,8 @@ use crate::insets;
 pub use bridge::{copy_text, data_dir, exit_app, pick_file, restart_app, set_app, set_rotation_lock, set_theme_mode, share_file};
 
 static KOREAN: AtomicBool = AtomicBool::new(false);
+/// The system restored a previous instance of the activity (it ended the process earlier).
+static RESTORED: AtomicBool = AtomicBool::new(false);
 static NIGHT: AtomicBool = AtomicBool::new(true);
 /// Java finished copying a file into the inbox.
 static INBOX_DIRTY: AtomicBool = AtomicBool::new(false);
@@ -36,6 +38,11 @@ pub fn note_back() {
 /// How many Back presses arrived since the last call.
 pub fn take_backs() -> u32 {
     BACKS.swap(0, Ordering::AcqRel)
+}
+
+/// Whether this start restores an instance the system ended (Java reports it before the app starts).
+pub fn restored() -> bool {
+    RESTORED.load(Ordering::Relaxed)
 }
 
 /// Whether the system is in dark mode (reported by `MainActivity`; dark until the first report).
@@ -70,6 +77,14 @@ pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeInsets(
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeLocale(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void, korean: u8) {
     KOREAN.store(korean != 0, Ordering::Relaxed);
+}
+
+/// `MainActivity.nativeRestored(boolean restored)`: whether `onCreate` got a saved instance state.
+// SAFETY: a JNI entry point; the symbol name is fixed by the JVM and it only stores a flag.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_namsancad_suseona_com_MainActivity_nativeRestored(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void, restored: u8) {
+    RESTORED.store(restored != 0, Ordering::Relaxed);
 }
 
 /// `MainActivity.nativeNight(boolean night)`.
